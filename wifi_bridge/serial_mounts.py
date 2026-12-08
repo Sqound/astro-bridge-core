@@ -94,6 +94,31 @@ class SerialMounts:
     def find(self, ident):
         return next((m for m in self.mounts() if m['id'] == ident), None)
 
+    # -- mounts declared by an app (scope link) --------------------------------
+    def _links_path(self):
+        return self.c.store.path.parent / 'serial-mount-links.json'
+
+    def app_links(self):
+        """IDs of the mounts an app declared, still saved. An app removes only these."""
+        import json
+        try:
+            data = json.loads(self._links_path().read_text())
+            if set(data) != {'format', 'mounts'} or data['format'] != 1 or not isinstance(data['mounts'], list):
+                return []
+        except (OSError, ValueError):
+            return []
+        saved = {m['id'] for m in self.mounts()}
+        return [i for i in data['mounts'] if isinstance(i, str) and i in saved][:MAX_MOUNTS]
+
+    def record_app_link(self, ident, added=False, removed=False):
+        """Called after a successful save; the owner's own mounts are never recorded."""
+        from .config import atomic_json
+        links = self.app_links()
+        if added and ident not in links: links.append(ident)
+        if removed: links = [i for i in links if i != ident]
+        if added or removed or self._links_path().exists():
+            atomic_json(self._links_path(), {'format': 1, 'mounts': links[-MAX_MOUNTS:]})
+
     # -- relays ---------------------------------------------------------------
     def reconcile(self):
         """Start, stop or rename relays to match the saved configuration, one mount at a time."""

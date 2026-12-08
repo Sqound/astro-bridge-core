@@ -1475,5 +1475,13 @@ BridgeI18n.addCatalog("zh-Hant", {
  "Not set from network time since the bridge started. Last known setting: {date}.": "自橋接器啟動以來，時鐘尚未透過網際網路時間校準。最近一次已知校準：{date}",
  "Only an approximate time from a phone or browser was received {when}. It is not network time.": "{when}僅收到來自手機或瀏覽器的大致時間。這不是網際網路時間。",
  "Clock never set from network time.": "時鐘從未透過網際網路時間校準。",
- "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "時鐘未驗證。請將橋接器連上網際網路，或開啟應用程式，讓它校準時鐘。"
+ "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "時鐘未驗證。請將橋接器連上網際網路，或開啟應用程式，讓它校準時鐘。",
+ "This mount was declared on the bridge. Remove it from the bridge interface.": "此裝置是在橋接器上宣告的。請在橋接器介面中移除。",
+ "SynScan mounts": "SynScan 赤道儀",
+ "Stop a fast slew when the app falls silent": "應用程式無回應時停止快速移動",
+ "For SynScan mounts reached through the bridge. When no command has reached the mount for 3 s, the bridge reads both axes and stops only a slew faster than 64 times the sidereal rate. Tracking and GoTo are never stopped. Keep your app's own stop on disconnect.": "適用於透過橋接器連線的 SynScan 赤道儀。若 3 秒內沒有指令到達赤道儀，橋接器會讀取兩軸，只停止快於恆星速度 64 倍的移動。追蹤與 GoTo 不會被停止。請保留應用程式本身的斷線停止功能。",
+ "Stop on silence is on.": "無通訊停止已開啟。",
+ "Stop on silence is off.": "無通訊停止已關閉。",
+ "Settings changed elsewhere. Try again.": "設定已在別處變更。請再試一次。",
+ "The setting was not saved.": "設定未儲存。"
 });

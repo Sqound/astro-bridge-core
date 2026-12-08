@@ -1474,5 +1474,13 @@
   "Not set from network time since the bridge started. Last known setting: {date}.": "Not set from network time since the bridge started. Last known setting: {date}.",
   "Only an approximate time from a phone or browser was received {when}. It is not network time.": "Only an approximate time from a phone or browser was received {when}. It is not network time.",
   "Clock never set from network time.": "Clock never set from network time.",
-  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock."
+  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.",
+  "This mount was declared on the bridge. Remove it from the bridge interface.": "This mount was declared on the bridge. Remove it from the bridge interface.",
+  "SynScan mounts": "SynScan mounts",
+  "Stop a fast slew when the app falls silent": "Stop a fast slew when the app falls silent",
+  "For SynScan mounts reached through the bridge. When no command has reached the mount for 3 s, the bridge reads both axes and stops only a slew faster than 64 times the sidereal rate. Tracking and GoTo are never stopped. Keep your app's own stop on disconnect.": "For SynScan mounts reached through the bridge. When no command has reached the mount for 3 s, the bridge reads both axes and stops only a slew faster than 64 times the sidereal rate. Tracking and GoTo are never stopped. Keep your app's own stop on disconnect.",
+  "Stop on silence is on.": "Stop on silence is on.",
+  "Stop on silence is off.": "Stop on silence is off.",
+  "Settings changed elsewhere. Try again.": "Settings changed elsewhere. Try again.",
+  "The setting was not saved.": "The setting was not saved."
 }

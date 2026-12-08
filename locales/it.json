@@ -1474,5 +1474,13 @@
   "Not set from network time since the bridge started. Last known setting: {date}.": "Orologio non impostato con l’ora di Internet dall’avvio del bridge. Ultima impostazione nota: {date}.",
   "Only an approximate time from a phone or browser was received {when}. It is not network time.": "È stata ricevuta solo un’ora approssimativa da un telefono o da un browser {when}. Non è l’ora di Internet.",
   "Clock never set from network time.": "Orologio mai impostato con l’ora di Internet.",
-  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Orologio non verificato. Collega il bridge a Internet oppure apri l’app per consentirgli di impostare l’orologio."
+  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Orologio non verificato. Collega il bridge a Internet oppure apri l’app per consentirgli di impostare l’orologio.",
+  "This mount was declared on the bridge. Remove it from the bridge interface.": "Questa montatura è stata dichiarata sul bridge. Rimuovila dall’interfaccia del bridge.",
+  "SynScan mounts": "Montature SynScan",
+  "Stop a fast slew when the app falls silent": "Ferma uno spostamento rapido quando l’app tace",
+  "For SynScan mounts reached through the bridge. When no command has reached the mount for 3 s, the bridge reads both axes and stops only a slew faster than 64 times the sidereal rate. Tracking and GoTo are never stopped. Keep your app's own stop on disconnect.": "Per le montature SynScan raggiunte tramite il bridge. Se nessun comando raggiunge la montatura per 3 s, il bridge legge entrambi gli assi e ferma solo uno spostamento più veloce di 64 volte la velocità siderale. L’inseguimento e il GoTo non vengono mai fermati. Mantieni l’arresto alla disconnessione della tua app.",
+  "Stop on silence is on.": "Arresto al silenzio attivo.",
+  "Stop on silence is off.": "Arresto al silenzio disattivato.",
+  "Settings changed elsewhere. Try again.": "Le impostazioni sono cambiate altrove. Riprova.",
+  "The setting was not saved.": "L’impostazione non è stata salvata."
 }

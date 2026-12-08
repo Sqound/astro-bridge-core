@@ -1474,5 +1474,13 @@
   "Not set from network time since the bridge started. Last known setting: {date}.": "Horloge non mise à l’heure depuis le démarrage du pont. Dernière mise à l’heure connue : {date}.",
   "Only an approximate time from a phone or browser was received {when}. It is not network time.": "Seule une heure approximative a été reçue d’un téléphone ou d’un navigateur {when}. Ce n’est pas l’heure d’Internet.",
   "Clock never set from network time.": "Horloge jamais mise à l’heure par Internet.",
-  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Horloge non vérifiée. Reliez le pont à Internet ou ouvrez l’app pour qu’il puisse la mettre à l’heure."
+  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Horloge non vérifiée. Reliez le pont à Internet ou ouvrez l’app pour qu’il puisse la mettre à l’heure.",
+  "This mount was declared on the bridge. Remove it from the bridge interface.": "Cette monture a été déclarée sur le pont. Retirez-la depuis l’interface du pont.",
+  "SynScan mounts": "Montures SynScan",
+  "Stop a fast slew when the app falls silent": "Arrêter un déplacement rapide quand l’app se tait",
+  "For SynScan mounts reached through the bridge. When no command has reached the mount for 3 s, the bridge reads both axes and stops only a slew faster than 64 times the sidereal rate. Tracking and GoTo are never stopped. Keep your app's own stop on disconnect.": "Pour les montures SynScan jointes par le pont. Quand aucune commande n’a atteint la monture depuis 3 s, le pont lit les deux axes et n’arrête qu’un déplacement plus rapide que 64 fois la vitesse sidérale. Le suivi et le GoTo ne sont jamais arrêtés. Gardez l’arrêt à la déconnexion de votre app.",
+  "Stop on silence is on.": "Arrêt sur silence activé.",
+  "Stop on silence is off.": "Arrêt sur silence désactivé.",
+  "Settings changed elsewhere. Try again.": "Les réglages ont changé ailleurs. Réessayez.",
+  "The setting was not saved.": "Le réglage n’a pas été enregistré."
 }

@@ -23,14 +23,27 @@ the capability; a newer bridge keeps serving 1.2 clients unchanged.
 
 ## Rights
 
-Existing model, nothing improvised: reads need scope `read`; every write
-(declare, rename, remove, identify) needs scope `admin` (the default for routes
-not listed in `required_scope`), the Bearer rules, `If-Match` on the current
-configuration revision, and the same-origin plus CSRF rules for browser calls.
-A paired app today holds `read`, `connect`, `telemetry`, `camera`; it would
-need `admin` to declare. **Proposed**: a narrower scope `mounts` for
-declare/rename/remove/identify so an app is not given full administration. Not
-implemented.
+Existing model, nothing improvised. Reads need scope `read`. Declaring and
+removing need scope `link`, the right that already lets an app link a nearby
+Wi-Fi device: every app paired with `connect` holds it, with no new pairing and
+no administrator scope. With `link` only, the bridge narrows the request:
+
+* `POST /serial-mounts` accepts `{device, name}` and nothing else (`400
+  INVALID_FIELDS` otherwise). `device` must be the `stable_path` of an adapter
+  listed by `GET /serial-devices` with `can_add` (`404 DEVICE_NOT_DETECTED`
+  otherwise, which includes an adapter already declared). `name` is optional:
+  the proposal names the mount. Port, speed, format, idle timeout and the
+  identity read at plug come from the bridge proposal.
+* `DELETE /serial-mounts/{id}` removes only a mount an app declared (`403
+  OWNER_DECLARED` for a mount the owner declared), and never while a client
+  holds the link (`409 LINK_HELD`).
+
+Renaming, changing settings and identification keep scope `admin`, like every
+route not listed in `required_scope`. All writes keep the Bearer rules, the
+optional `If-Match` on the current configuration revision (any `config_revision`
+read from the API, `412 PRECONDITION_FAILED` when stale) and the same-origin
+plus CSRF rules for browser calls. The bridge interface, signed in as the owner,
+keeps every right.
 
 ## Routes
 
@@ -41,9 +54,9 @@ implemented.
 | `POST /serial-devices/identify` | admin | read-only identification of one detected adapter |
 | `GET /serial-profiles` | read | profiles the bridge can relay |
 | `GET /serial-mounts`, `GET /serial-mounts/{id}` | read | declared serial mounts with live state |
-| `POST /serial-mounts` | admin | declare (nothing is relayed before) |
+| `POST /serial-mounts` | link | declare (nothing is relayed before). With `link` only: a detected adapter, `{device, name}` |
 | `PATCH /serial-mounts/{id}` | admin | rename; other settings refused with `409 LINK_HELD` while a client holds the link |
-| `DELETE /serial-mounts/{id}` | admin | remove; refused with `409 LINK_HELD` while a client holds the link |
+| `DELETE /serial-mounts/{id}` | link | remove; refused with `409 LINK_HELD` while a client holds the link. With `link` only: a mount an app declared |
 | `POST /serial-mounts/{id}/identify` | admin | read-only identification; `409 LINK_HELD` while a client holds the link |
 
 Removal while a client holds the link is **refused**: it is the safest rule (the
@@ -106,7 +119,7 @@ Refusal while connected (`DELETE`): `409 {"error": {"code": "LINK_HELD", "messag
 1. `GET /info`, pair, token (as today). The capability `serial-mounts` (proposed) says the routes exist; until then a `404` on `GET /serial-devices` means "not supported".
 2. `GET /serial-devices`, and again after each `serial.detected` / `serial.removed` event.
 3. Show each device (`manufacturer`, `product`, `identification`, `identity.model_name`) and offer "add".
-4. `GET /config` for the revision, then `POST /serial-mounts` with the proposal (and the name the user typed).
+4. `POST /serial-mounts` with `{device, name}` from the proposal (the revision of the `GET /serial-devices` answer may go in `If-Match`). A `403` means the app lacks `connect`: send the user to the bridge interface.
 5. `GET /devices` (or `GET /serial-mounts/{id}`) for `state`, `adapter_present`, `client`, `tcp_port`.
 6. Open the app's NexStar TCP connection to `<bridge address>:<tcp_port>`. Disconnect cleanly before removing the mount.
 

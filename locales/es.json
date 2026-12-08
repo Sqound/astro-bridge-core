@@ -1474,5 +1474,13 @@
   "Not set from network time since the bridge started. Last known setting: {date}.": "Reloj sin poner en hora con la hora de Internet desde que se inició el puente. Última puesta en hora conocida: {date}.",
   "Only an approximate time from a phone or browser was received {when}. It is not network time.": "Solo se recibió una hora aproximada de un teléfono o de un navegador {when}. No es la hora de Internet.",
   "Clock never set from network time.": "Reloj nunca puesto en hora con la hora de Internet.",
-  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Reloj sin verificar. Conecta el puente a Internet o abre la app para que pueda poner su reloj en hora."
+  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Reloj sin verificar. Conecta el puente a Internet o abre la app para que pueda poner su reloj en hora.",
+  "This mount was declared on the bridge. Remove it from the bridge interface.": "Esta montura se declaró en el puente. Quítala desde la interfaz del puente.",
+  "SynScan mounts": "Monturas SynScan",
+  "Stop a fast slew when the app falls silent": "Detener un desplazamiento rápido cuando la app se calla",
+  "For SynScan mounts reached through the bridge. When no command has reached the mount for 3 s, the bridge reads both axes and stops only a slew faster than 64 times the sidereal rate. Tracking and GoTo are never stopped. Keep your app's own stop on disconnect.": "Para monturas SynScan alcanzadas a través del puente. Si ninguna orden llega a la montura durante 3 s, el puente lee ambos ejes y solo detiene un desplazamiento más rápido que 64 veces la velocidad sideral. El seguimiento y el GoTo nunca se detienen. Mantén la parada por desconexión de tu app.",
+  "Stop on silence is on.": "Parada por silencio activada.",
+  "Stop on silence is off.": "Parada por silencio desactivada.",
+  "Settings changed elsewhere. Try again.": "Los ajustes cambiaron en otro lugar. Inténtalo de nuevo.",
+  "The setting was not saved.": "El ajuste no se guardó."
 }

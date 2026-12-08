@@ -29,6 +29,11 @@ PROFILES = [
         "vendor": "0403",
         "product": "6001",
         "label": "FTDI FT232"
+      },
+      {
+        "vendor": "0403",
+        "product": "6015",
+        "label": "FTDI FT-X"
       }
     ],
     "identify": {

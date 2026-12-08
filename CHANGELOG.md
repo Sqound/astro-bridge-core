@@ -2,6 +2,28 @@
 
 All notable changes to Astro Bridge Core. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.3.0 — 2026-12-09
+
+### Added
+
+- **SynScan stop on silence** (owner switch `auto_policy.synscan_stop_on_silence`, on unless set to `false`): when the app relaying to a linked SynScan Wi-Fi mount falls silent for 3 seconds, the bridge asks the mount itself and stops only an axis in a fast glide (continuous mode above 64 times the sidereal rate, or high-speed mode). Tracking and GoTo are never stopped. The status reports `synscan_guard`. The web interface offers the switch under Configuration, Instruments, SynScan mounts. Details in `docs/WIFI-MOUNTS.md`.
+
+- Paired apps with `connect` declare a serial (USB) mount without the administrator scope. `POST /api/v1/serial-mounts` then takes `{device, name}` for an adapter the bridge detected, and the bridge proposal sets port, speed, format and idle timeout. `DELETE /api/v1/serial-mounts/{id}` removes only a mount an app declared, never while a client holds it. Settings, identification and the owner's mounts stay with the administrator. Details in `docs/SERIAL-MOUNTS-CONTRACT-PROPOSAL.md`.
+
+- `GET /api/v1/cameras` says whether the next image of a camera is at reduced resolution and why: `resolution:{reduced, bin, reason}`, with `reason` `radio_2_4ghz` (the bridge default for a large sensor when every radio is 2.4 GHz only) or `client` (a client set the binning). Readable with the camera scope. Details in `docs/API.md`.
+
+### Fixed
+
+- A serial adapter with an FTDI FT-X chip (USB id `0403:6015`) is now read at plug time like FT232 and PL2303 cables, so a NexStar hand control on it is named by its model instead of "Celestron NexStar hand control".
+
+- Web interface: in the add serial mount, station and protection windows, the submit button sits on the same line and at the same height as Cancel.
+
+- The bridge log is written at once (Python runs unbuffered in every service file). The lines of the SynScan stop on silence stayed in the output buffer and never reached `/var/log/wifi-bridge.log`.
+
+- The 30 s read-only check of a linked SynScan mount (`:e1`) is no longer sent while an app polls the mount every few seconds: it waits for 30 s without relayed traffic.
+
+- Raspberry Pi 5 image: a USB serial adapter plugged in before boot gets its `/dev/serial/by-id` and `by-path` links. A declared serial mount no longer stays `adapter_missing` until the cable is plugged in again.
+
 ## 1.2.0 — 2026-11-27
 
 ### Added

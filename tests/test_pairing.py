@@ -161,6 +161,7 @@ class PairingTests(Fixture):
                 expected = ('read' if method == 'get' and route in read_routes else
                             'read' if method == 'post' and route == '/system/time-hint' else
                             'connect' if method == 'post' and route in {'/instruments/{id}/' + action for action in ('connect', 'lease', 'release', 'disconnect')} else
+                            'link' if (method, route) in {('post', '/serial-mounts'), ('delete', '/serial-mounts/{id}')} else
                             'admin' if method == 'post' and route in {'/cameras/demo', '/cameras/{id}/release-owner'} else
                             'camera' if method == 'get' and route == '/cameras' else
                             'telemetry' if method == 'get' and route in {'/telemetry', '/telemetry/samples', '/telemetry/sessions', '/telemetry/sessions/{id}', '/telemetry/sessions/{id}/export', '/telemetry/sessions/{id}/analysis'} else
@@ -170,8 +171,8 @@ class PairingTests(Fixture):
                 self.assertEqual(MobileAPI.required_scope(method.upper(), route), expected)
                 self.assertEqual(MobileAPI.required_scope(method.upper(), route.replace('{id}', 'primary')), expected)
                 for scope in SCOPES:
-                    if expected in (None, 'authenticated', scope) or scope == 'admin':
-                        continue
+                    if expected in (None, 'authenticated', scope) or scope == 'admin' or (expected, scope) == ('link', 'connect'):
+                        continue  # connect carries link
                     with self.subTest(method=method, route=route, scope=scope):
                         self.server.sessions[self.token]['scopes'] = [scope]
                         code, body, _ = self.request(method.upper(), path.replace('{id}', 'primary'), None if method == 'get' else {})

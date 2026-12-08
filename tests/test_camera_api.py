@@ -24,7 +24,29 @@ class CameraAPITests(Fixture):
         self.assertEqual(MobileAPI.required_scope('GET', '/cameras/settings'), 'admin')
         self.service.add('simulation', 'simulator', SimulatedCamera(width=4, height=4))
         self.assertEqual(self.handle('GET', '/cameras'), [dict(id='simulation',instrument_id='simulation',name='simulator',driver='simulator',state='idle',
-            alpaca=None,last_image={'bytes':0,'seconds':0.0},sensor={'width':4,'height':4,'bits':16,'max_bin':4},defaults={'bin':1,'gain':0},current={'bin':1,'exposure_seconds':0.0})])
+            alpaca=None,last_image={'bytes':0,'seconds':0.0},sensor={'width':4,'height':4,'bits':16,'max_bin':4},defaults={'bin':1,'gain':0},current={'bin':1,'exposure_seconds':0.0},
+            resolution={'reduced':False,'bin':1,'reason':None})])
+
+    def test_resolution_says_why_the_image_is_binned(self):
+        from wifi_bridge.cameras.service import CameraService
+        service = CameraService(default_bin=2)
+        self.addCleanup(service.close)
+        # 2048 x 2048 x 16 bits is above 3 MiB: the 2.4 GHz default bins it.
+        service.add('large', 'simulator', SimulatedCamera(width=2048, height=2048))
+        service.add('small', 'simulator', SimulatedCamera(width=4, height=4))
+        rows = {row['id']: row for row in service.inventory()}
+        self.assertEqual(rows['large']['resolution'], {'reduced': True, 'bin': 2, 'reason': 'radio_2_4ghz'})
+        self.assertEqual(rows['small']['resolution'], {'reduced': False, 'bin': 1, 'reason': None})
+        service.execute(0, 'PUT', 'connected', {'connected': 'true'}, 1, '192.0.2.2')
+        service.execute(0, 'PUT', 'binx', {'binx': '1'}, 1, '192.0.2.2')
+        service.execute(0, 'PUT', 'biny', {'biny': '1'}, 1, '192.0.2.2')
+        self.assertEqual(service.inventory()[0]['resolution'], {'reduced': False, 'bin': 1, 'reason': None})
+        service.execute(0, 'PUT', 'binx', {'binx': '2'}, 1, '192.0.2.2')
+        service.execute(0, 'PUT', 'biny', {'biny': '2'}, 1, '192.0.2.2')
+        self.assertEqual(service.inventory()[0]['resolution'], {'reduced': True, 'bin': 2, 'reason': 'client'})
+        # A bridge on a 5 GHz-capable radio never bins by default.
+        self.service.add('large', 'simulator', SimulatedCamera(width=2048, height=2048))
+        self.assertEqual(self.service.inventory()[0]['resolution'], {'reduced': False, 'bin': 1, 'reason': None})
 
     def test_settings_revision_strictness_and_persistence(self):
         revision = self.handle('GET', '/cameras/settings')['config_revision']

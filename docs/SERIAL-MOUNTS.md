@@ -50,7 +50,7 @@ resets anything.
 1. Plug the adapter into the Pi. A powered hub is advisable on a Pi Zero W.
 2. Open the bridge home page. **Detected devices** lists the adapter with what
    the bridge knows: maker, product, serial number of the **adapter** and, when
-   the adapter is a common cable chip (FTDI FT232, Prolific PL2303), the result
+   the adapter is a common cable chip (FTDI FT232 or FT-X, Prolific PL2303), the result
    of a read-only identification of the hand control.
 3. **Add as mount…** opens a prefilled form (name such as "NexStar 4/5 SE", 9600
    8N1, the assigned TCP port, an idle timeout). Confirm. **Nothing is relayed
@@ -60,7 +60,11 @@ resets anything.
    where it can be renamed or removed.
 
 An app can do all of this itself with the [API](SERIAL-MOUNTS-CONTRACT-PROPOSAL.md)
-and never needs the web interface.
+and never needs the web interface. An app paired with `connect` (no administrator
+scope) adds a **detected** adapter exactly as the bridge proposes it, giving at most
+its name, and removes only a mount an app added, never while a client holds it.
+Changing the port, speed, format or idle timeout, identifying the hand control,
+and removing a mount the owner declared stay with the bridge interface.
 
 ## What the app must enter
 

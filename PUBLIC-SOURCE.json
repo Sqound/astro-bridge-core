@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "1.2.0",
-  "source_sha256": "46ac219c2249949ae4e9c6bfca5779ff421da77236010b5d42a9d6251cb7d031",
+  "version": "1.3.0",
+  "source_sha256": "34a12f9380d7d11680ea255c48ed4a648a84c3e855807d138f16c47ff94e5a7b",
   "files": [
     ".gitattributes",
     ".github/ISSUE_TEMPLATE/hardware-support.yml",
@@ -278,6 +278,7 @@
     "tests/test_serial_mounts.py",
     "tests/test_serial_relay.py",
     "tests/test_shared_wired_radio.py",
+    "tests/test_synscan_guard.py",
     "tests/test_telemetry.py",
     "tests/test_telemetry_alpaca.py",
     "tests/test_telemetry_analysis.py",
@@ -445,6 +446,7 @@
     "wifi_bridge/static/sw.js",
     "wifi_bridge/static/theme.js",
     "wifi_bridge/stations.py",
+    "wifi_bridge/synscan_guard.py",
     "wifi_bridge/telemetry/__init__.py",
     "wifi_bridge/telemetry/adapters/__init__.py",
     "wifi_bridge/telemetry/adapters/alpaca_observer.py",

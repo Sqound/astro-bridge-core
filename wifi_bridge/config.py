@@ -90,7 +90,9 @@ AUTO_POLICY_DEFAULTS = {'quiet_seconds':120, 'cooldown_seconds':60,'force_first_
 # Owner switches saved only once set, so an untouched configuration stays readable by the release before.
 # address_fallback (on unless set to false): an instrument with a fixed address plan that gives no
 # address gets a free one of that plan from the bridge.
-OPTIONAL_POLICY_FLAGS = ('address_fallback',)
+# synscan_stop_on_silence (on unless set to false): the bridge stops a SynScan mount's fast
+# continuous motion when its app falls silent, never a tracking (see synscan_guard).
+OPTIONAL_POLICY_FLAGS = ('address_fallback', 'synscan_stop_on_silence')
 LEGACY_AUTO_POLICY_DEFAULTS = dict(AUTO_POLICY_DEFAULTS, **dict.fromkeys(DEMAND_FLAGS,False))
 
 

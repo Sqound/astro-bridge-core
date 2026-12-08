@@ -239,6 +239,33 @@ the bridge reports `NETWORK_UNOBSERVED` with `silence.probable_cause`
 `MOUNT_WIFI_SLEEP`. The bridge does not join a mount nobody asked for, so it
 cannot prevent this case. Ask for the mount soon after switching it on.
 
+## SynScan mount: stop of a fast motion when the app falls silent (on by default)
+
+A SynScan board turns in its continuous mode until it is told to stop (`:K`,
+`:L`); nothing in its documented protocol stops it when the app disappears. An
+app that falls silent during a fast glide (killed, phone off, Wi-Fi gone) leaves
+the mount turning. Owner switch `auto_policy.synscan_stop_on_silence`, **on
+unless set to `false`**, also offered in the web interface (Configuration,
+Instruments, SynScan mounts). Seen on a bench with an AZ-GTiX: a fast glide
+stopped about 4 s after the app's last frame, while a slow glide, a tracking, a
+GoTo and a 64x glide were left alone. Other SynScan boards are not verified:
+
+| Step | What the bridge does |
+| --- | --- |
+| Hearing the app | Counts the datagrams relayed towards the mount's UDP 11880 (an owned firewall table that only counts; the relay counter in isolated mode). Never reads them. |
+| Silence | 3 s without a datagram after the app was heard, or after the bridge started. PlanAstro polls every 2 s while it is in front. |
+| Check, once per silence | Asks the mount itself, on its own socket, one frame at a time: `:f` per axis; for an axis running in the continuous mode at low speed, `:a`, `:i`, `:b` (or two `:j` one second apart when `:i` is refused). |
+| Stop | Only an axis turning in the continuous mode faster than 64 times the sidereal rate, or in the high-speed mode: `:K`, again every 0.5 s until `:f` reads it standing, `:L` after 3 s. The app speaking again just before is left alone. |
+| Never | A tracking (sidereal, lunar, solar, at most 32x as PlanAstro writes it), a GoTo (the board ends it itself), the other axis. No tracking is restored. |
+| Afterwards | The bridge log (`/var/log/wifi-bridge.log` on the Pi 5 image) says at once what was found and stopped; the status carries `synscan_guard` (per mount: `state`, `reason`, `client_silent_seconds`, `last_stop`). |
+
+Limits: an app talking to the mount directly (on the mount's own Wi-Fi) is not
+heard and could see a fast glide of its own stopped after 3 s; a mount whose own
+link to the bridge is lost cannot be told anything (the check is retried every
+2 s for 10 minutes); an alt-azimuth tracking left within about a degree of
+the zenith writes an azimuth rate above 64x and would be stopped (without its
+app it no longer follows anything).
+
 ## Primary references
 
 - [ZWO Mount communication protocol v2.1, manufacturer document mirrored by INDIGO](https://raw.githubusercontent.com/indigo-astronomy/indigo/master/indigo_drivers/mount_asi/docs/ZWO_Mount_communication_protocol_v2.1.pdf): Wi-Fi address/port and LX200-compatible command definitions; the history changes the model query to `:GVP#`.

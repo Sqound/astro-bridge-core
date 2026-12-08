@@ -1475,5 +1475,13 @@ BridgeI18n.addCatalog("pt-BR", {
  "Not set from network time since the bridge started. Last known setting: {date}.": "Relógio não acertado com a hora da Internet desde que a ponte foi iniciada. Último acerto conhecido: {date}.",
  "Only an approximate time from a phone or browser was received {when}. It is not network time.": "Apenas uma hora aproximada de um telefone ou de um navegador foi recebida {when}. Não é a hora da Internet.",
  "Clock never set from network time.": "Relógio nunca acertado com a hora da Internet.",
- "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Relógio não verificado. Conecte a ponte à Internet ou abra o app para que ela possa acertar o relógio."
+ "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Relógio não verificado. Conecte a ponte à Internet ou abra o app para que ela possa acertar o relógio.",
+ "This mount was declared on the bridge. Remove it from the bridge interface.": "Esta montagem foi declarada na ponte. Remova-a pela interface da ponte.",
+ "SynScan mounts": "Montagens SynScan",
+ "Stop a fast slew when the app falls silent": "Parar um movimento rápido quando o app silencia",
+ "For SynScan mounts reached through the bridge. When no command has reached the mount for 3 s, the bridge reads both axes and stops only a slew faster than 64 times the sidereal rate. Tracking and GoTo are never stopped. Keep your app's own stop on disconnect.": "Para montagens SynScan acessadas pela ponte. Quando nenhum comando chega à montagem por 3 s, a ponte lê os dois eixos e para apenas um movimento mais rápido que 64 vezes a velocidade sideral. O rastreamento e o GoTo nunca são parados. Mantenha a parada por desconexão do seu app.",
+ "Stop on silence is on.": "Parada por silêncio ativada.",
+ "Stop on silence is off.": "Parada por silêncio desativada.",
+ "Settings changed elsewhere. Try again.": "As configurações mudaram em outro lugar. Tente novamente.",
+ "The setting was not saved.": "A configuração não foi salva."
 });

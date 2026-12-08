@@ -13,6 +13,7 @@ const dynamicMessages=new Set();
 let csrf = "", state = null, polling = false, editing = null, preferencesDirty = false, relocated = false;
 const pendingRadios = new Set();
 const routeDisclosure = new Map();
+let synscanGuardPending=false;
 let discoveryEpoch=0, discoveryChoices=[], ensureView=null, ensurePolling=false, autoPreferencePending=false, autoPolicyDirty=false, autoPolicyRevision=null;
 let nearbySignature="", instrumentSignature="", endpointInventory=null, connectionChoice=null, profileInfoOpener=null;
 let sessionSelection=null,sessionRevision=null,makerSessionKeyState="absent",makerChipRefresh=0;
@@ -1052,6 +1053,7 @@ async function refreshEnsure(){
 }
 setInterval(refreshEnsure,2000);
 function renderAutomation(s){
+  if(!synscanGuardPending)$("synscan-stop-on-silence").checked=s.config.auto_policy?.synscan_stop_on_silence!==false;
   const enabledApps=pluginCatalog.filter(p=>p.discovery.engine!=="none"&&s.config.auto_policy?.[p.id+"_demand"]).map(p=>t(p.name));
   $("auto-switch-summary").textContent=!s.config.auto_connect?t("Automatic switching is off."):enabledApps.length?t("Included instrument types: {types}",{types:enabledApps.join(", ")}):t("Choose at least one instrument type in Advanced switching settings.");
   $("auto-switch-risk").hidden=!s.config.auto_connect||!s.config.auto_policy?.force_first_profile;
@@ -1079,6 +1081,13 @@ $("auto-policy-form").addEventListener("submit",async event=>{
   try{await save(data);if(epoch===statusEpoch&&state){autoPolicyDirty=false;autoPolicyRevision=null;renderAutomation(state);$("auto-policy-feedback").textContent=t("Automatic policy saved.");}}
   catch(failure){if(epoch===statusEpoch&&state)$("auto-policy-feedback").textContent=t(failure.code==="PRECONDITION_FAILED"?"Policy changed elsewhere. Your draft was kept. Reload the current policy before editing again.":"Policy was not saved. Enabling advanced options requires explicit risk acknowledgement and the current configuration.");}
   finally{autoPreferencePending=false;if(epoch===statusEpoch&&state)renderAutomation(state);}
+});
+$("synscan-stop-on-silence").addEventListener("change",async event=>{
+  const epoch=statusEpoch,data=configPayload(),wanted=event.target.checked;data.config_revision=state.config_revision;data.auto_policy={synscan_stop_on_silence:wanted};
+  synscanGuardPending=true;event.target.disabled=true;$("synscan-guard-feedback").textContent="";
+  try{await save(data);if(epoch===statusEpoch&&state)$("synscan-guard-feedback").textContent=t(wanted?"Stop on silence is on.":"Stop on silence is off.");}
+  catch(failure){if(epoch===statusEpoch&&state){event.target.checked=!wanted;$("synscan-guard-feedback").textContent=t(failure.code==="PRECONDITION_FAILED"?"Settings changed elsewhere. Try again.":"The setting was not saved.");}}
+  finally{synscanGuardPending=false;event.target.disabled=false;if(epoch===statusEpoch&&state)renderAutomation(state);}
 });
 $("auto-settings-open").addEventListener("click",()=>{
   navigate("configuration","general");applyNavigation();$("auto-advanced").open=true;

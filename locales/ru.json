@@ -1474,5 +1474,13 @@
   "Not set from network time since the bridge started. Last known setting: {date}.": "С момента запуска моста часы не настраивались по времени из Интернета. Последняя известная настройка: {date}.",
   "Only an approximate time from a phone or browser was received {when}. It is not network time.": "Получено только приблизительное время с телефона или из браузера {when}. Это не время из Интернета.",
   "Clock never set from network time.": "Часы ни разу не настраивались по времени из Интернета.",
-  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Часы не проверены. Подключите мост к Интернету или откройте приложение, чтобы он мог настроить часы."
+  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "Часы не проверены. Подключите мост к Интернету или откройте приложение, чтобы он мог настроить часы.",
+  "This mount was declared on the bridge. Remove it from the bridge interface.": "Эта монтировка объявлена на мосту. Удалите её в интерфейсе моста.",
+  "SynScan mounts": "Монтировки SynScan",
+  "Stop a fast slew when the app falls silent": "Останавливать быстрое движение, когда приложение замолкает",
+  "For SynScan mounts reached through the bridge. When no command has reached the mount for 3 s, the bridge reads both axes and stops only a slew faster than 64 times the sidereal rate. Tracking and GoTo are never stopped. Keep your app's own stop on disconnect.": "Для монтировок SynScan, подключённых через мост. Если за 3 с ни одна команда не дошла до монтировки, мост считывает обе оси и останавливает только движение быстрее 64 звёздных скоростей. Ведение и GoTo никогда не останавливаются. Сохраните в приложении собственную остановку при разрыве связи.",
+  "Stop on silence is on.": "Остановка при тишине включена.",
+  "Stop on silence is off.": "Остановка при тишине выключена.",
+  "Settings changed elsewhere. Try again.": "Настройки изменены в другом месте. Повторите попытку.",
+  "The setting was not saved.": "Настройка не сохранена."
 }

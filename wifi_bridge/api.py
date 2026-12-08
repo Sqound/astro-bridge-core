@@ -181,7 +181,10 @@ class MobileAPI:
                 raise ApiError(404, 'NOT_FOUND', 'Unknown API resource.')
             return dict(data, api_version='1', config_revision=revision)
 
-    def update(self, resource, data, ident=None, create=False, expected=None):
+    def update(self, resource, data, ident=None, create=False, expected=None, limited=False):
+        """``limited``: a paired app without ``admin`` (scope ``link``, granted with
+        ``connect``). Only serial mounts accept it: declare a detected adapter, remove
+        a mount an app declared."""
         c = self.controller
         with c.lock:
             if resource == 'settings' and isinstance(data,dict) and {'connection_mode','hotspot_private_lan','interface_roles'} & data.keys():
@@ -235,6 +238,12 @@ class MobileAPI:
                 value['serial_mounts'] = copy.deepcopy(value.get('serial_mounts', []))
                 from .serial_mounts import FIELDS as SERIAL_FIELDS
                 if create:
+                    if limited:
+                        # An app adds what the bridge detected, as proposed: no port,
+                        # speed, delay or identity of its own, never an undetected path.
+                        self.fields(data, {'device', 'name'})
+                        if not any(d['stable_path'] == data.get('device') and d['can_add'] for d in c.serial_mounts.detected()):
+                            raise ApiError(404, 'DEVICE_NOT_DETECTED', 'This serial adapter is not detected.')
                     self.fields(data, SERIAL_FIELDS)
                     entry = c.serial_mounts.complete(data)
                     if any(p['id'] == entry['id'] for p in value['telescopes'] + value.get('stations', []) + value['serial_mounts']):
@@ -246,10 +255,14 @@ class MobileAPI:
                     if entry is None: raise ApiError(404, 'TELESCOPE_NOT_FOUND', 'Unknown telescope profile.')
                     held = c.serial_mounts.link_held(ident)
                     if data is None:
+                        if limited and ident not in c.serial_mounts.app_links():
+                            # Declared by the owner: removed from the bridge interface only.
+                            raise ApiError(403, 'OWNER_DECLARED', 'This mount was declared on the bridge. Remove it from the bridge interface.')
                         # A mount whose client holds the link is never removed: disconnect first.
                         if held: raise ApiError(409, 'LINK_HELD', 'A client holds this mount. Disconnect it before removing the mount.')
                         value['serial_mounts'].remove(entry)
                     else:
+                        if limited: raise ApiError(403, 'INSUFFICIENT_SCOPE', 'The token does not grant access to this resource.')
                         self.fields(data, {'name', 'tcp_port', 'baud', 'format', 'idle_timeout_seconds'})
                         if held and set(data) - {'name'}:
                             raise ApiError(409, 'LINK_HELD', 'A client holds this mount. Only its name can change while it is connected.')
@@ -272,6 +285,8 @@ class MobileAPI:
             else:
                 raise ApiError(404, 'NOT_FOUND', 'Unknown API resource.')
             accepted = c.save(value, cause="API", expected=expected, revision=self.revision)
+            if resource == 'serial-mounts':
+                c.serial_mounts.record_app_link(ident, added=bool(create and limited), removed=data is None)
             if resource in ('stations', 'serial-mounts') and data is None: return {'deleted': True, 'id': ident, 'api_version': '1'}
             # Reads are redacted; no request passwords are echoed to the client.
             return dict(self.read(resource, ident), operation_id=accepted.get("operation_id"))
@@ -401,6 +416,10 @@ class MobileAPI:
             return 'read'
         if (method == 'POST' and re.fullmatch(r'/instruments/nearby/[^/]+/link', path)
                 or method == 'DELETE' and re.fullmatch(r'/instruments/[^/]+/link', path)):
+            return 'link'
+        # Serial mounts, same right: declare a detected adapter as the bridge proposes it,
+        # remove one an app declared. Other fields and owner mounts stay admin (body checks).
+        if (method, path) == ('POST', '/serial-mounts') or method == 'DELETE' and re.fullmatch(r'/serial-mounts/[^/]+', path):
             return 'link'
         read_paths = ('/status', '/interfaces', '/telescopes', '/plugins', '/events', '/activity',
                       '/protection', '/endpoints', '/instruments', '/devices', '/serial-devices', '/serial-mounts', '/serial-profiles')

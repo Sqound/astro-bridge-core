@@ -397,6 +397,10 @@ def extend(schemas, paths):
         'sensor':obj({'width':{'type':'integer','minimum':1,'maximum':16384},'height':{'type':'integer','minimum':1,'maximum':16384},'bits':{'type':'integer','minimum':1,'maximum':16},'max_bin':{'type':'integer','minimum':1,'maximum':16}}),
         'defaults':obj({'bin':{'type':'integer','minimum':1,'maximum':16},'gain':{'type':'integer','minimum':0,'maximum':65535}}),
         'current':obj({'bin':{'type':'integer','minimum':1,'maximum':16},'exposure_seconds':{'type':'number','minimum':0,'maximum':86400}}),
+        'resolution':dict(obj({'reduced':boolean,'bin':{'type':'integer','minimum':1,'maximum':16},
+                               'reason':{'type':['string','null'],'enum':['radio_2_4ghz','client',None]}}),
+                          description='Whether the next image is binned. reason radio_2_4ghz: the bridge default for a large sensor when every radio is 2.4 GHz only, '
+                                      'until a client sets the binning. client: a client set it. null when not reduced.'),
         'refused':obj({'client_id':{'type':'integer','minimum':0,'maximum':4294967295},'address':{'type':'string','format':'ipv4'},'since':{'type':'number','minimum':0}}),
         'discovery': obj({'state':enum('detected','preparing','ready','driver_missing','unsupported'),
                           'power_unstable':boolean,'disconnects':{'type':'integer','minimum':0,'maximum':1201}}),

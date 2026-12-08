@@ -726,6 +726,8 @@ class Handler(BaseHTTPRequestHandler):
             granted = set(session.get('scopes', [])) | ({'link'} if 'connect' in session.get('scopes', []) else set())
             if not cookie and required not in (None, 'authenticated') and not {'admin', required} & granted:
                 raise ApiError(403, 'INSUFFICIENT_SCOPE', 'The token does not grant access to this resource.')
+            # Routes open to `link` narrow what a token without admin may do (serial mounts).
+            limited = not cookie and 'admin' not in granted
             if api.planned_native_route(method, path, data, parse_qs(urlsplit(self.path).query, keep_blank_values=True)):
                 raise ApiError(404, "NOT_IMPLEMENTED", "This native client feature is not implemented yet.")
             if path == '/telemetry' or path.startswith('/telemetry/'):
@@ -925,12 +927,12 @@ class Handler(BaseHTTPRequestHandler):
                     if method == 'POST' and parts[2] == 'identify': self.reply(200, api.serial_identify(data, ident)); return
                 elif method == 'GET': self.reply(200, api.read('serial-mounts', ident)); return
                 elif method == 'POST' and ident is None:
-                    self.reply(201, api.update('serial-mounts', data, create=True, expected=self.headers.get('If-Match'))); return
+                    self.reply(201, api.update('serial-mounts', data, create=True, expected=self.headers.get('If-Match'), limited=limited)); return
                 elif method == 'PATCH' and ident:
                     self.reply(200, api.update('serial-mounts', data, ident, expected=self.headers.get('If-Match'))); return
                 elif method == 'DELETE' and ident:
                     api.fields(data, set())
-                    self.reply(200, api.update('serial-mounts', None, ident, expected=self.headers.get('If-Match'))); return
+                    self.reply(200, api.update('serial-mounts', None, ident, expected=self.headers.get('If-Match'), limited=limited)); return
             if len(parts) in (2, 3) and parts[0] == "telescopes":
                 ident = parts[1]
                 if len(parts) == 2:

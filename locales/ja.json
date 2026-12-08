@@ -1474,5 +1474,13 @@
   "Not set from network time since the bridge started. Last known setting: {date}.": "ブリッジの起動後、時計はインターネットの時刻に合わせられていません。最後に確認できた時刻合わせ: {date}",
   "Only an approximate time from a phone or browser was received {when}. It is not network time.": "{when}、電話またはブラウザからおおよその時刻を受け取っただけです。インターネットの時刻ではありません。",
   "Clock never set from network time.": "時計はインターネットの時刻に一度も合わせられていません。",
-  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "時計は未確認です。ブリッジをインターネットに接続するか、アプリを開いて時計を合わせてください。"
+  "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "時計は未確認です。ブリッジをインターネットに接続するか、アプリを開いて時計を合わせてください。",
+  "This mount was declared on the bridge. Remove it from the bridge interface.": "この架台はブリッジで登録されました。ブリッジの画面から削除してください。",
+  "SynScan mounts": "SynScan 架台",
+  "Stop a fast slew when the app falls silent": "アプリが応答しなくなったら高速移動を止める",
+  "For SynScan mounts reached through the bridge. When no command has reached the mount for 3 s, the bridge reads both axes and stops only a slew faster than 64 times the sidereal rate. Tracking and GoTo are never stopped. Keep your app's own stop on disconnect.": "ブリッジ経由で接続する SynScan 架台が対象です。架台に 3 秒間コマンドが届かないと、ブリッジが両軸を読み取り、恒星時速度の 64 倍を超える移動だけを止めます。追尾と GoTo は止めません。アプリ側の切断時停止もそのまま使ってください。",
+  "Stop on silence is on.": "無通信時の停止はオンです。",
+  "Stop on silence is off.": "無通信時の停止はオフです。",
+  "Settings changed elsewhere. Try again.": "設定が別の場所で変更されました。もう一度お試しください。",
+  "The setting was not saved.": "設定は保存されませんでした。"
 }

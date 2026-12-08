@@ -120,6 +120,16 @@ class Camera:
         self.default_bin = 2 if heavy and default_bin == 2 and self.info['max_bin'] >= 2 else 1
         self.values = dict(binx=self.default_bin, biny=self.default_bin, startx=0, starty=0,
                            numx=self.info['width'] // self.default_bin, numy=self.info['height'] // self.default_bin, gain=self.info['gain_min'])
+        # True once a client sets the binning itself; the bridge default no longer explains it.
+        self.bin_set_by_client = False
+
+    def resolution(self):
+        """Whether the next image is binned, and why: the 2.4 GHz default of the bridge or a client."""
+        binning = self.values['binx']
+        if binning == 1:
+            return {'reduced': False, 'bin': 1, 'reason': None}
+        default = not self.bin_set_by_client and binning == self.default_bin
+        return {'reduced': True, 'bin': binning, 'reason': 'radio_2_4ghz' if default else 'client'}
 
     def state(self):
         state = self.driver.state() if self.connected else 'idle'
@@ -224,6 +234,8 @@ class Camera:
                            self.info['width' if member.endswith('x') else 'height'])
                 minimum = self.info['gain_min'] if member == 'gain' else 1 if member.startswith(('bin', 'num')) else 0
                 self.values[member] = number(params.get(member), minimum, maximum)
+                if member in ('binx', 'biny'):
+                    self.bin_set_by_client = True
                 return None
             if member == 'readoutmode' and number(params.get(member)) == 0:
                 return None

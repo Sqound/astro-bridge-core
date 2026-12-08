@@ -72,6 +72,25 @@ class ServiceReadinessTests(Fixture):
             recovered = manager.check(profile, self.devices[0], '192.168.4.2/24', 61)
             self.assertEqual(recovered, dict(state='ready', checked_at_seq=3, method='tcp_connect', failures=0))
 
+    def test_relayed_packets_since_the_last_check_skip_the_next_one(self):
+        # Bench rc2 G3: an app polling every 2 s, a status read between two polls
+        # sent the 30 s check in the middle of its session.
+        network = MagicMock()
+        manager = ServiceReadiness(network)
+        profile = self.profile()
+        def packets(count):
+            network.activity_status.return_value = {'profiles': {'mount': {'state': 'unknown', 'raw_active': False, 'packets': count}}}
+        with patch('wifi_bridge.readiness.service_probe', return_value=True) as probe:
+            packets(10)
+            self.assertEqual(manager.check(profile, self.devices[0], '192.168.4.2/24', 0)['state'], 'ready')
+            packets(40)
+            manager.check(profile, self.devices[0], '192.168.4.2/24', 30)
+            self.assertEqual(probe.call_count, 1)
+            manager.check(profile, self.devices[0], '192.168.4.2/24', 59)
+            self.assertEqual(probe.call_count, 1)
+            manager.check(profile, self.devices[0], '192.168.4.2/24', 60)
+            self.assertEqual(probe.call_count, 2)
+
     def test_unknown_no_concurrent_probe_per_radio_and_demo_never_contacts_mount(self):
         network = MagicMock(); network.activity_status.return_value = {'profiles': {}}
         network.isolated = None

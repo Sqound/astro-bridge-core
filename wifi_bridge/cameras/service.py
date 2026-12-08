@@ -643,6 +643,7 @@ class CameraService:
                 item['sensor'] = {key: camera.info[key] for key in ('width', 'height', 'bits', 'max_bin')}
                 item['defaults'] = {'bin': camera.default_bin, 'gain': camera.info['gain_min']}
                 item['current'] = {'bin': camera.values['binx'], 'exposure_seconds': camera.last_seconds}
+                item['resolution'] = camera.resolution()
                 if camera.ident in self._usb:
                     discovered = self._usb[camera.ident]
                     item.update(usb=validate_device(discovered['usb']), discovery=dict(discovered['discovery']))

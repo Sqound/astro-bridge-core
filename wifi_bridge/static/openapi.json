@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Astro Bridge Local API",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "description": "Native mobile API. HTTP recovery remains available; optional device-local HTTPS requires supported diskless OS helpers and explicit client CA trust. Tokens bind to actual transport. Passwords and private keys are never returned. Accepted operations are asynchronous."
   },
   "servers": [
@@ -6623,7 +6623,7 @@
           }
         ],
         "x-required-scopes": [
-          "admin"
+          "link"
         ]
       }
     },
@@ -6953,7 +6953,7 @@
           }
         ],
         "x-required-scopes": [
-          "admin"
+          "link"
         ]
       }
     },
@@ -14815,6 +14815,11 @@
             "default": true,
             "description": "Owner switch, absent until set: when an instrument whose address plan is fixed and known (a SynScan mount: 192.168.4.1/24) accepts the Wi-Fi link but gives no address, the bridge takes a free address of that network itself, after checking that nobody answers for it and that the instrument answers. The instrument entry then says address_fallback."
           },
+          "synscan_stop_on_silence": {
+            "type": "boolean",
+            "default": true,
+            "description": "Owner switch, absent until set, on unless set to false (verified on an AZ-GTiX, other SynScan boards not verified): when no datagram has been relayed towards a linked SynScan mount for 3 s, the bridge reads each axis itself and stops only an axis turning in the continuous mode faster than 64 times the sidereal rate (a fast glide). A tracking or a GoTo is never stopped and no tracking is restored. The status then reports synscan_guard."
+          },
           "night_reservations": {
             "type": "boolean",
             "default": true,
@@ -20884,6 +20889,37 @@
               "exposure_seconds"
             ],
             "additionalProperties": false
+          },
+          "resolution": {
+            "type": "object",
+            "properties": {
+              "reduced": {
+                "type": "boolean"
+              },
+              "bin": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "radio_2_4ghz",
+                  "client",
+                  null
+                ]
+              }
+            },
+            "required": [
+              "reduced",
+              "bin",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "description": "Whether the next image is binned. reason radio_2_4ghz: the bridge default for a large sensor when every radio is 2.4 GHz only, until a client sets the binning. client: a client set it. null when not reduced."
           },
           "refused": {
             "type": "object",

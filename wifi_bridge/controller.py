@@ -388,6 +388,8 @@ class Controller:
             result['stations'] = self.stations.public()
             result['serial_mounts'] = self.serial_mounts.public()
             result['serial_detected'] = self.serial_mounts.detected()
+            guard = getattr(self, 'synscan_guard', None)
+            if guard is not None: result['synscan_guard'] = guard.public()
             from .devices import declared_devices
             result['declared_devices'] = declared_devices(result)
             result['maker_demand'] = self.operations.demand_status()
@@ -425,6 +427,59 @@ class Controller:
         if previous is None: return
         for key in sorted(set(seen) - previous): self.event_store.native('serial.detected', key)
         for key in sorted(previous - set(seen)): self.event_store.native('serial.removed', key)
+
+    def _synscan_guard_sync(self, config, links):
+        """Owner switch auto_policy.synscan_stop_on_silence (on unless set to false).
+
+        Off, or no SynScan mount linked: nothing at all here (no thread, table or
+        socket). On: the guard watches every linked SynScan mount (see synscan_guard)."""
+        from . import synscan_guard
+        guard = getattr(self, 'synscan_guard', None)
+        if self.demo or not links or not synscan_guard.enabled(config):
+            if guard is not None:
+                self.synscan_guard = None
+                guard.close()
+                try: self._synscan_counts.remove()
+                except (OSError, NetworkError): pass
+            return
+        if guard is None:
+            from .network import run
+            from .activity import bounded_read
+            self._synscan_links = {}
+            self._synscan_counts = synscan_guard.ForwardedCounts(run, lambda args: bounded_read(args, limit=65536))
+            def counts():
+                values = self._synscan_counts.counts()
+                manager = getattr(self.net, 'isolated', None)
+                for ident, link in list(self._synscan_links.items()):
+                    if link['isolated']:
+                        counter = manager.counters.get(ident) if manager else None
+                        values[ident] = counter.sent if counter else None
+                return values
+            def link_of(ident):
+                link = self._synscan_links.get(ident)
+                if not link: raise OSError('SynScan mount no longer linked')
+                return link
+            def exchange(ident):
+                def open_socket():
+                    link = link_of(ident)
+                    if link['isolated']:
+                        import socket
+                        record = self.net.isolated.record_for(link['device'])
+                        if not record: raise OSError('Isolated mount unavailable')
+                        stream = self.net.isolated.socket_factory(record)(socket.SOCK_DGRAM)
+                        return stream
+                    return synscan_guard.bound_socket(link['device']['name'], link['address'])()
+                return synscan_guard.UdpExchange(open_socket, lambda: link_of(ident)['target'])
+            guard = self.synscan_guard = synscan_guard.SynscanStopGuard(counts, exchange)
+        self._synscan_links = dict(links)
+        try:
+            self._synscan_counts.apply({ident: (link['device']['name'], link['target'])
+                                        for ident, link in links.items() if not link['isolated']})
+        except (OSError, ValueError, NetworkError):
+            # Without its counter a mount is never judged silent: nothing is sent.
+            self._synscan_counts.targets = None
+        guard.watch(list(links))
+        guard.start()
 
     def update_safe(self):
         """App-owned maintenance gate; future reservations/locks extend this hook."""
@@ -1394,6 +1449,7 @@ class Controller:
 
         self.service_readiness.prune(entries)
         rows, relays = [], []
+        synscan_links = {}
         paths=self.management_paths(home,ap)
         occupied=[ipaddress.ip_interface(p["address"]).network for p in paths]
         if ipaddress.ip_network("192.168.77.0/24") not in occupied:occupied.append(ipaddress.ip_network("192.168.77.0/24"))
@@ -1532,6 +1588,9 @@ class Controller:
             # A mount that may stop its Wi-Fi without a client: remember when it last answered.
             if p['kind'] in WIFI_SLEEP and row['service'].get('state') != 'not_answering':
                 self.mount_contact[p['id']] = now
+            if p['kind'] == 'synscan' and paths:
+                synscan_links[p['id']] = {'device': device, 'address': address, 'target': p['target_ip'],
+                                          'isolated': bool(p.get('isolated'))}
             row.update(relay_ready=bool(ready and paths), state="online" if ready and paths else "waiting_service",
                        message="Forwarding available" if ready else "Wi-Fi connected · waiting for service",
                        subnet=str(network.network),
@@ -1540,6 +1599,7 @@ class Controller:
                        management_paths=[{'role':path['role'],'host':str(ipaddress.ip_interface(path['address']).ip),'subnet':str(ipaddress.ip_interface(path['address']).network),'forwarding_ready':bool(ready)} for path in paths])
         self.proxy_owners=proxy_owners
         self.firewall(home=home, telescopes=relays, setup=ap)
+        self._synscan_guard_sync(config, synscan_links)
         if hasattr(self.net, 'isolated_endpoints'):
             self.net.isolated_endpoints(entries, rows, paths)
         # Adopt an already-owned association only after addressing/forwarding validated.

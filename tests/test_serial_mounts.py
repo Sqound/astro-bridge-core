@@ -122,6 +122,18 @@ class ApiBase(unittest.TestCase):
         return {'If-Match': '"' + value['config_revision'] + '"'}
 
 class ApiTests(ApiBase):
+    def test_known_cable_chips_only_are_read_at_plug(self):
+        c, server, admin, client = self.run_bridge()
+        c.serial_events(c.serial_mounts.tick())
+        ftx, _, _ = self.tree.plug('a', serial='DK0AB1CD', product='6015')            # FTDI FT-X, seen on the bench
+        ch340, _, _ = self.tree.plug('b', serial='CH1', vendor='1a86', product='7523')   # not a chip the profile names
+        c.serial_events(c.serial_mounts.scan(force=True))
+        rows = lambda: {d['serial_number']: d for d in c.serial_mounts.detected()}
+        self.assertTrue(until(lambda: rows()['DK0AB1CD']['identification'] == 'identified'))
+        self.assertEqual(rows()['DK0AB1CD']['proposal']['name'], 'NexStar 4/5 SE')
+        self.assertEqual(rows()['CH1']['identification'], 'unknown')
+        self.assertEqual(ch340.sent(), [])                                              # never written to without the owner asking
+
     def test_detection_event_proposal_declaration_and_home_list(self):
         c, server, admin, client = self.run_bridge()
         c.serial_events(c.serial_mounts.tick())                                         # baseline at start
@@ -136,8 +148,9 @@ class ApiTests(ApiBase):
         self.assertEqual((found['proposal']['name'], found['proposal']['tcp_port'], found['proposal']['declared_identity']['model_name']), ('NexStar 4/5 SE', 2800, '4/5 SE'))
         self.assertEqual(c.serial_mounts.relays, {})                                    # seen is not declared: nothing relayed
         with self.assertRaises(OSError): socket.create_connection(('127.0.0.1', 2800), timeout=.3).close()
-        # A paired app without admin rights reads but cannot declare.
-        self.assertEqual(call(server, 'POST', '/api/v1/serial-mounts', {'device': found['stable_path']}, client, self.rev(server, admin))[0], 403)
+        # A paired app that may only read cannot declare (an app with connect can: AppLinkTests).
+        reader = tokens(server, ('read',))[1]
+        self.assertEqual(call(server, 'POST', '/api/v1/serial-mounts', {'device': found['stable_path']}, reader, self.rev(server, admin))[0], 403)
         status, _, created = call(server, 'POST', '/api/v1/serial-mounts', {'device': found['stable_path']}, admin, self.rev(server, admin))
         self.assertEqual(status, 201)
         mount = created['serial_mount']
@@ -231,6 +244,84 @@ class ApiTests(ApiBase):
         self.assertEqual(len(c.store.config['serial_mounts']), 1)
         self.assertEqual(c.store.config['serial_mounts'][0]['device'], link)
         self.assertEqual(c.status()['config']['serial_mounts'][0]['name'], 'Mount A')
+
+
+class AppLinkTests(ApiBase):
+    """A paired app with connect (scope link) declares a detected adapter as proposed, nothing more."""
+    def app(self, server):
+        return tokens(server, ('read', 'connect', 'telemetry', 'camera'))[1]
+
+    def test_app_declares_a_detected_adapter_as_the_bridge_proposes_it(self):
+        c, server, admin, _ = self.run_bridge()
+        app = self.app(server)
+        fake, link, _ = self.tree.plug('a'); c.serial_mounts.scan(force=True)
+        self.assertTrue(until(lambda: c.serial_mounts.detected()[0]['identification'] == 'identified'))
+        proposal = c.serial_mounts.detected()[0]['proposal']
+        status, _, created = call(server, 'POST', '/api/v1/serial-mounts', {'device': link, 'name': 'Garden 4SE'}, app, self.rev(server, admin))
+        self.assertEqual(status, 201, created)
+        mount = created['serial_mount']
+        self.assertEqual((mount['name'], mount['device'], mount['profile'], mount['tcp_port'], mount['baud'], mount['format'], mount['idle_timeout_seconds']),
+                         ('Garden 4SE', link, 'nexstar', proposal['tcp_port'], proposal['baud'], proposal['format'], proposal['idle_timeout_seconds']))
+        self.assertEqual(c.store.config['serial_mounts'][0]['declared_identity'], proposal['declared_identity'])
+        self.assertEqual(c.serial_mounts.app_links(), [mount['id']])
+        with socket.create_connection(('127.0.0.1', mount['tcp_port']), timeout=3) as held:
+            held.sendall(b'Kx'); self.assertEqual(held.recv(4), b'x#')
+            code = call(server, 'DELETE', '/api/v1/serial-mounts/' + mount['id'], None, app, self.rev(server, admin))
+            self.assertEqual((code[0], code[2]['error']['code']), (409, 'LINK_HELD'))  # never removed while held
+        self.assertTrue(until(lambda: c.serial_mounts.relays[mount['id']].snapshot()['state'] == 'idle'))
+        status, _, deleted = call(server, 'DELETE', '/api/v1/serial-mounts/' + mount['id'], None, app, self.rev(server, admin))
+        self.assertEqual((status, deleted['deleted']), (200, True))
+        self.assertEqual((c.serial_mounts.app_links(), c.store.config['serial_mounts']), ([], []))
+
+    def test_name_is_optional_and_the_proposal_names_the_mount(self):
+        c, server, admin, _ = self.run_bridge()
+        _, link, _ = self.tree.plug('a', serial=None); c.serial_mounts.scan(force=True)   # by-path only
+        status, _, created = call(server, 'POST', '/api/v1/serial-mounts', {'device': link}, self.app(server))
+        self.assertEqual(status, 201, created)
+        self.assertEqual(created['serial_mount']['name'], c.store.config['serial_mounts'][0]['name'])
+
+    def test_app_cannot_set_anything_the_bridge_proposes_nor_reach_undetected_adapters(self):
+        c, server, admin, _ = self.run_bridge()
+        app = self.app(server)
+        _, link, _ = self.tree.plug('a'); c.serial_mounts.scan(force=True)
+        for extra in ({'tcp_port': 2850}, {'baud': 4800}, {'format': '8N1'}, {'idle_timeout_seconds': 600},
+                      {'profile': 'nexstar'}, {'id': 'serial-chosen'}, {'declared_identity': {}}):
+            code = call(server, 'POST', '/api/v1/serial-mounts', dict({'device': link, 'name': 'x'}, **extra), app, self.rev(server, admin))
+            self.assertEqual((code[0], code[2]['error']['code']), (400, 'INVALID_FIELDS'), extra)
+        for device in ('/dev/ttyUSB0', self.tree.path('by-id', 'usb-FTDI_FT232R_USB_UART_NOTHERE-if00-port0'), None):
+            code = call(server, 'POST', '/api/v1/serial-mounts', {'device': device, 'name': 'x'}, app, self.rev(server, admin))
+            self.assertEqual((code[0], code[2]['error']['code']), (404, 'DEVICE_NOT_DETECTED'), device)
+        self.assertEqual(c.store.config['serial_mounts'], [])
+        created = call(server, 'POST', '/api/v1/serial-mounts', {'device': link, 'name': 'A'}, app, self.rev(server, admin))[2]['serial_mount']
+        # Declared is no longer detected: a second declaration of the same adapter is refused.
+        self.assertEqual(call(server, 'POST', '/api/v1/serial-mounts', {'device': link, 'name': 'B'}, app, self.rev(server, admin))[0], 404)
+        # Settings, identification and stale revisions keep their rules.
+        self.assertEqual(call(server, 'PATCH', '/api/v1/serial-mounts/' + created['id'], {'name': 'B'}, app, self.rev(server, admin))[0], 403)
+        self.assertEqual(call(server, 'POST', '/api/v1/serial-mounts/%s/identify' % created['id'], {}, app)[0], 403)
+        self.assertEqual(call(server, 'POST', '/api/v1/serial-devices/identify', {'device': link}, app)[0], 403)
+        _, link_b, _ = self.tree.plug('b', serial='BBB'); c.serial_mounts.scan(force=True)
+        self.assertEqual(call(server, 'POST', '/api/v1/serial-mounts', {'device': link_b, 'name': 'B'}, app, {'If-Match': '"stale"'})[0], 412)
+
+    def test_app_never_removes_a_mount_the_owner_declared(self):
+        c, server, admin, _ = self.run_bridge()
+        app = self.app(server)
+        _, link, _ = self.tree.plug('a'); c.serial_mounts.scan(force=True)
+        owner = call(server, 'POST', '/api/v1/serial-mounts', {'device': link, 'name': 'Owner'}, admin, self.rev(server, admin))[2]['serial_mount']
+        code = call(server, 'DELETE', '/api/v1/serial-mounts/' + owner['id'], None, app, self.rev(server, admin))
+        self.assertEqual((code[0], code[2]['error']['code']), (403, 'OWNER_DECLARED'))
+        self.assertEqual(call(server, 'DELETE', '/api/v1/serial-mounts/serial-unknown', None, app)[0], 404)
+        self.assertEqual(c.serial_mounts.app_links(), [])
+        self.assertEqual(call(server, 'DELETE', '/api/v1/serial-mounts/' + owner['id'], None, admin, self.rev(server, admin))[0], 200)
+
+    def test_owner_removal_of_an_app_mount_forgets_it(self):
+        c, server, admin, _ = self.run_bridge()
+        _, link, _ = self.tree.plug('a'); c.serial_mounts.scan(force=True)
+        mount = call(server, 'POST', '/api/v1/serial-mounts', {'device': link, 'name': 'A'}, self.app(server))[2]['serial_mount']
+        self.assertEqual(call(server, 'DELETE', '/api/v1/serial-mounts/' + mount['id'], None, admin, self.rev(server, admin))[0], 200)
+        self.assertEqual(c.serial_mounts.app_links(), [])
+        # Declared again by the owner, under the same adapter: the app may not remove it.
+        again = call(server, 'POST', '/api/v1/serial-mounts', {'device': link, 'name': 'A'}, admin, self.rev(server, admin))[2]['serial_mount']
+        self.assertEqual(call(server, 'DELETE', '/api/v1/serial-mounts/' + again['id'], None, self.app(server))[0], 403)
 
 
 class ProposalExamplesTests(ApiBase):

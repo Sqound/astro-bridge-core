@@ -1628,6 +1628,13 @@ Alpaca ClientID is never interpreted as a paired-app identity. No request payloa
 or image enters these summaries. Initial bin2 applies only to images larger than
 3 MiB on confirmed 2.4 GHz-only radios, and only when the driver supports it.
 Explicit subsequent Alpaca settings are retained; bin1-only UVC is never changed.
+Every served camera also carries `resolution:{reduced,bin,reason}`, readable with
+the camera scope, for the next image. `reduced` is true when `bin` is above 1.
+`reason` is `radio_2_4ghz` while the bin comes from the initial bin2 above and no
+client has set the binning, `client` once a client has set it (bin 2 or more), and
+null when the image is not reduced. Any client can return to full resolution by
+setting `BinX` and `BinY` to 1 over Alpaca. Unstable attachment is reported apart,
+in `discovery.power_unstable`.
 
 Administrator `POST /api/v1/cameras/{id}/release-owner` requires actual quoted
 `If-Match` and `{confirm_release:true,owner_generation}`. It closes the camera and

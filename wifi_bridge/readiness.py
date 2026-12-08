@@ -36,8 +36,8 @@ def service_probe(device, address, target, kind):
 class ServiceReadiness:
     """One synchronous probe per radio; repeated status reads never trigger checks.
 
-    A linked SynScan mount answers this read-only check every 30 s (skipped while
-    relayed traffic flows): with its Wi-Fi association, that keeps a client talking
+    A linked SynScan mount answers this read-only check every 30 s (skipped when
+    relayed traffic flowed since the last one): with its Wi-Fi association, that keeps a client talking
     to a mount that may stop its Wi-Fi once left alone (see mount_sleep).
     """
     def __init__(self, network, demo=False):
@@ -76,8 +76,17 @@ class ServiceReadiness:
             if (self.demo or now < record['next_check'] or profile['mac'] in self.inflight
                     or activity.get('state') == 'active' or activity.get('raw_active') is True):
                 return copy.deepcopy(record['service'])
-            self.inflight.add(profile['mac'])
+            # Relayed packets counted since the last check: a client talked to the
+            # instrument meanwhile, the check is not needed. A status read landing
+            # between two polls of an app (every 2 s) must not send it.
+            packets = activity.get('packets')
+            packets = packets if type(packets) is int else None
+            flowed = packets is not None and record.get('packets') is not None and packets != record['packets']
+            record['packets'] = packets
             record['next_check'] = now + 30
+            if flowed:
+                return copy.deepcopy(record['service'])
+            self.inflight.add(profile['mac'])
         try:
             context = nullcontext()
             manager = getattr(self.net, 'isolated', None)

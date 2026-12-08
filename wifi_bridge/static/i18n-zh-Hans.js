@@ -1475,5 +1475,13 @@ BridgeI18n.addCatalog("zh-Hans", {
  "Not set from network time since the bridge started. Last known setting: {date}.": "自桥接器启动以来，时钟尚未通过互联网时间校准。最近一次已知校准：{date}",
  "Only an approximate time from a phone or browser was received {when}. It is not network time.": "{when}仅收到来自手机或浏览器的大致时间。这不是互联网时间。",
  "Clock never set from network time.": "时钟从未通过互联网时间校准。",
- "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "时钟未验证。请将桥接器连接到互联网，或打开应用，让它校准时钟。"
+ "Clock not verified. Connect the bridge to the Internet or open the app so it can set its clock.": "时钟未验证。请将桥接器连接到互联网，或打开应用，让它校准时钟。",
+ "This mount was declared on the bridge. Remove it from the bridge interface.": "此设备是在桥接器上声明的。请在桥接器界面中移除。",
+ "SynScan mounts": "SynScan 赤道仪",
+ "Stop a fast slew when the app falls silent": "应用无响应时停止快速移动",
+ "For SynScan mounts reached through the bridge. When no command has reached the mount for 3 s, the bridge reads both axes and stops only a slew faster than 64 times the sidereal rate. Tracking and GoTo are never stopped. Keep your app's own stop on disconnect.": "适用于通过桥接器连接的 SynScan 赤道仪。若 3 秒内没有命令到达赤道仪，桥接器会读取两轴，仅停止快于恒星速度 64 倍的移动。跟踪和 GoTo 不会被停止。请保留应用自身的断线停止功能。",
+ "Stop on silence is on.": "无通信停止已开启。",
+ "Stop on silence is off.": "无通信停止已关闭。",
+ "Settings changed elsewhere. Try again.": "设置已在别处更改。请重试。",
+ "The setting was not saved.": "设置未保存。"
 });
