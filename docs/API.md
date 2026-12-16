@@ -233,8 +233,12 @@ match the bridge origin; browser protections on the old UI routes are unchanged.
 Only the currently configured bridge hostname, known management IPs and the AP IP
 are accepted as Host values. An arbitrary reverse-proxy hostname is not accepted.
 
-Tokens expire after **12 hours**, are held only in server memory, and are invalidated
-by an appliance/service restart. Login accepts the current web password, initially
+App (Bearer) tokens expire after **12 hours**, are held only in server memory, and are
+invalidated by an appliance/service restart. Browser administrator sessions last
+**7 days of bridge running time** (also capped by the wall clock once it is set) and
+survive restarts: only a SHA-256 digest of the cookie token is stored, in the private
+`admin-sessions.json`, and the CSRF token is derived from it with a private key.
+Sign out and every password change end all of them. Login accepts the current web password, initially
 `12345678` on new images. Login throttling and a shared 32-session limit apply to
 browser and mobile sessions. Store a token using the app's appropriate protected
 storage if persistence is needed; do not log tokens, passwords or whole client
@@ -1877,10 +1881,48 @@ observer or on startup.
 
 The adapter opens the saved profile's bound TCP 4700 path, performs only
 `get_verify_str`, `verify_client`, `pi_is_verified`, then listens to newline JSON.
-The send guard rejects every other method. The reviewed keep-alive allowlist is
-empty; its optional method/cadence configuration cannot select an unreviewed
-method. No `get_device_state`, `iscope_*`, `set_*`, `start_*`, `stop_*`, plans or
-images/port 4800 are requested. The verification-only call still closes its
+The send guard rejects every other method, except the reviewed read-only
+diagnostics below. The reviewed keep-alive allowlist is empty; its optional
+method/cadence configuration cannot select an unreviewed method. No
+`get_device_state`, `iscope_*`, `set_*`, `start_*`, `stop_*`, plans or
+images/port 4800 are requested.
+
+Encrypted session (firmware installed with the maker's app 3.5.0 on 30/11/2026,
+S50 Pro 10.03): when `verify_client` answers with a `key_envelope`, the
+adapter opens it with the owner key (RSA-OAEP, SHA-256, label
+`seestar-rpc-envelope-v1:` + challenge) and every later line, `pi_is_verified`
+included, travels as `rpc1:` + Base64 AES-128-GCM frames both ways
+(`wifi_bridge/maker_keys/rpc1.py`, pure Python). A clear line received after
+that is dropped, and an envelope the key does not open counts as a refused key.
+Without an envelope, the exchange stays in clear as on earlier firmware.
+Sending `pi_is_verified` in clear to this firmware makes the Seestar announce,
+by voice, that the app must be updated.
+
+Read-only diagnostics (bench of 10/12/2026, S50 Pro, firmware 10.03): five
+seconds after the authentication, then once a minute (`read_cadence`, 30 to
+120 s), the adapter sends these reads on the same socket, each with the only
+parameter its own guard (`send_read`) accepts. Answers are matched by id (1000
+and up); an unanswered round is forgotten at the next one, and a non-zero
+`code` gives nothing.
+
+Between two rounds, a `get_focuser_position` read every 10 seconds (id 1100)
+keeps the link alive: the Seestar closes a client that sends nothing for about
+30 seconds (bench of 10/12/2026: a new connection every 30 s, then a yield).
+
+| Read | Accepted normalization |
+| --- | --- |
+| `get_control_value {"name": "Temperature"}` | `value` → `camera.temperature_c` (telephoto); `value_wide` → `camera.wide_temperature_c`, dropped when 0 (the wide-angle camera is off) |
+| `get_setting` | boolean `heater_enable` → `heater.state` `on`/`off`. Every other member, the device's password and place included, is dropped unread |
+| `get_disk_volume` | integer `freeMB` → `storage.free_mb`, `totalMB` → `storage.total_mb` (both dropped when free exceeds total) |
+| `get_focuser_position` | integer 0 to 100000 → `focuser.position_steps` |
+| `get_camera_state` | `state`, a short lowercase word → `camera.state` (only `idle` is proven) |
+
+Diagnostic values are current readings of the profile and are sampled into an
+open session when they change, or every 30 seconds. They never open a session.
+The dew heater's power cannot be read back and is not reported. `get_power_supply`
+(210) and `get_version` (103) are not supported by this firmware and are not sent.
+
+The adapter's verification-only call still closes its
 socket. Listener handoff cancels the authentication deadline and consumes any
 already-buffered event bytes once.
 

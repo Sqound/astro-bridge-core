@@ -47,7 +47,9 @@ def linux_account(demo=False):
 
 def capabilities(demo=False):
     current = 'demo' if demo else platform()
-    appliance = demo or current in ('raspberry', 'live-usb')
+    # The Pi 5 image reports platform native (installed in place) but owns its host,
+    # like the Pi Zero W and live images: it may reboot it, as linux_account() already says.
+    appliance = demo or current in ('raspberry', 'live-usb') or pi5_appliance()
     account = linux_account(demo)
     return {'platform': current,
             'host_reboot': appliance, 'linux_credentials': account is not None,

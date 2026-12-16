@@ -27,7 +27,7 @@ try{
  await page.goto(origin);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});
  const sessions=(await request('GET','/telemetry/sessions')).sessions;assert.equal(sessions.length,2);
  const first=sessions[0].id,second=sessions[1].id;
- await page.locator('#session-history-vespera-demo').click();await page.locator('#session-history-list .session-open').first().click();
+ await page.locator('#nav-telescopes').click();await page.locator('#session-history-vespera-demo').click();await page.locator('#session-history-list .session-open').first().click();
  await page.locator('.session-chart').waitFor();assert.equal(new URL(page.url()).hash,'#session/'+first);
  assert.ok((await page.locator('#session-page-content').innerText()).includes('Approximate times'));
  assert.equal(await page.locator('.session-reader-gap').count(),0);
@@ -74,7 +74,7 @@ try{
  await request('POST','/auth/clients',{name:'Synthetic session reader',scopes:['telemetry']});
  await request('POST','/auth/clients',{name:'Synthetic status reader',scopes:['read']});
  await page.evaluate(()=>refresh());
- await page.locator('#nav-configuration').click();await page.locator('#tab-sessions').click();await page.waitForFunction(()=>document.querySelector('#session-retention-nights').value==='30');
+ await page.evaluate(()=>{location.hash='#bridge/advanced/storage';});await page.waitForFunction(()=>document.querySelector('#session-retention-nights').value==='30');
  assert.ok((await page.locator('#session-reader-apps').innerText()).includes('Synthetic session reader'));assert.ok(!(await page.locator('#session-reader-apps').innerText()).includes('Synthetic status reader'));
  await page.locator('#session-retention-nights').fill('17');await page.locator('#session-retention-size').fill('32');
  await page.evaluate(()=>refresh());assert.equal(await page.locator('#session-retention-nights').inputValue(),'17');
@@ -95,7 +95,7 @@ try{
  results.push('Real retention save; conflict preserves draft; reload explicit; polling and all ten locales preserve draft at375px');
  await page.locator('#session-settings-list .session-open').first().click();await page.locator('.session-chart').waitFor();
  for(const locale of ['en','fr','ja','de','es','it','pt-BR','zh-Hans','zh-Hant','ru']){await page.evaluate(tag=>BridgeI18n.setLocale(tag),locale);for(const width of [320,375]){await page.setViewportSize({width,height:960});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,locale+' session '+width);if(width===320&&['de','ru'].includes(locale))await page.screenshot({path:resolve(output,`session-${locale}-320.png`),fullPage:true});}}
- await page.evaluate(()=>BridgeI18n.setLocale('en'));await page.locator('#nav-configuration').click();
+ await page.evaluate(()=>BridgeI18n.setLocale('en'));await page.evaluate(()=>{location.hash='#bridge/advanced/storage';});await page.locator('#session-delete-all').waitFor({state:'visible'});
  await page.locator('#session-delete-all').click();await page.locator('#session-delete-cancel').click();assert.equal((await request('GET','/telemetry/sessions')).sessions.length,1);
  await page.locator('#session-delete-all').click();await page.locator('#session-delete-confirm').click();await page.waitForFunction(()=>document.querySelector('#session-settings-list').textContent.includes('No sessions yet.'));
  assert.equal((await request('GET','/telemetry')).sessions_count,0);

@@ -37,7 +37,7 @@ try{
  const shot=async name=>{await page.evaluate(()=>scrollTo({top:0,left:0,behavior:"instant"}));await page.evaluate(()=>document.fonts.ready);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));assert.equal(await page.evaluate(()=>scrollY),0,name+' starts at the top');assert.equal(await page.locator('html').getAttribute('lang'),'en');assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name);await page.screenshot({path:resolve(output,name),animations:'disabled'});files.push(name);};
  await page.locator('#instrument-vespera-demo .session-values dd').first().waitFor();
  await shot('interface-dark.png');
- await page.locator('#nav-configuration').click();await page.locator('#tab-cameras').click();await page.waitForFunction(()=>cameraSettings!==null);
+ await page.locator('#nav-cameras').click();await page.waitForFunction(()=>cameraSettings!==null);await page.locator('#camera-advanced>summary').click();
  await page.locator('#camera-demo-plugged').check();await wait(async()=>!!(await request('GET','/cameras'))[0]?.alpaca);await page.evaluate(()=>loadCameras());await shot('cameras-dark.png');
  const session=(await request('GET','/telemetry/sessions')).sessions.find(row=>row.ended);
  assert.ok(session);await page.setViewportSize({width:1280,height:1100});await page.goto(origin+'/#session/'+session.id);await page.locator('.session-chart').waitFor();await shot('session-dark.png');

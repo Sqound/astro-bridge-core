@@ -1,7 +1,7 @@
 "use strict";
 let cardTelemetry=null,cardHistoryEpoch=0,cardHistoryOpener=null,cardHistoryProfile=null,cardHistoryCursor=0;
-const cardLabels={"stack.frames_accepted":"Kept","stack.frames_rejected":"Rejected","exposure.seconds":"Exposure","battery.percent":"Battery","device.temperature_c":"Board temperature","env.temperature_c":"Temperature","env.dew_point_c":"Dew point","env.humidity_pct":"Humidity","filter.name":"Filter","heater.state":"Heater","target.ra_hours":"Right ascension","target.dec_deg":"Declination","link.rssi_dbm":"Signal","link.ping_ms":"Delay"};
-const cardUnits={"stack.frames_accepted":"frames","stack.frames_rejected":"frames","exposure.seconds":"s","battery.percent":"%","device.temperature_c":"°C","env.temperature_c":"°C","env.dew_point_c":"°C","env.humidity_pct":"%","target.ra_hours":"h","target.dec_deg":"°","link.rssi_dbm":"dBm","link.ping_ms":"ms"};
+const cardLabels={"stack.frames_accepted":"Kept","stack.frames_rejected":"Rejected","exposure.seconds":"Exposure","battery.percent":"Battery","device.temperature_c":"Board temperature","env.temperature_c":"Temperature","env.dew_point_c":"Dew point","env.humidity_pct":"Humidity","filter.name":"Filter","heater.state":"Heater","target.ra_hours":"Right ascension","target.dec_deg":"Declination","link.rssi_dbm":"Signal","link.ping_ms":"Delay","camera.temperature_c":"Sensor temperature","camera.wide_temperature_c":"Wide-angle sensor temperature","storage.free_mb":"Free space","storage.total_mb":"Storage size","focuser.position_steps":"Focus position","camera.state":"Camera"};
+const cardUnits={"stack.frames_accepted":"frames","stack.frames_rejected":"frames","exposure.seconds":"s","battery.percent":"%","device.temperature_c":"°C","env.temperature_c":"°C","env.dew_point_c":"°C","env.humidity_pct":"%","target.ra_hours":"h","target.dec_deg":"°","link.rssi_dbm":"dBm","link.ping_ms":"ms","camera.temperature_c":"°C","camera.wide_temperature_c":"°C","storage.free_mb":"MB","storage.total_mb":"MB","focuser.position_steps":"steps"};
 const cardEnums={stacking:"Stacking",capture:"Capturing",observation:"Observing",mosaic:"Mosaic",calibration:"Calibration",initialization:"Initializing",shutdown:"Shutting down",idle:"Idle",goto:"Pointing",pointing:"Pointing",focus:"Focusing",focusing:"Focusing",exposure:"Exposing",running:"Running",paused:"Paused",completed:"Completed",failed:"Failed",stopped:"Stopped",pending:"Waiting",dual_band:"Dual band",light_pollution:"Light pollution",none:"None",solar:"Solar",dark:"Dark",on:"On",off:"Off"};
 function cardTime(utc){const date=new Date(utc);return Number.isFinite(date.getTime())?date.toLocaleTimeString(BridgeI18n.locale,{hour:"2-digit",minute:"2-digit"}):"—";}
 function sessionAdapters(plugin){return (plugin?.telemetry?.adapters||[]).map(a=>typeof a==="string"?a:a.id);}
@@ -9,6 +9,18 @@ function sessionCapability(plugin){const ids=sessionAdapters(plugin);return ids.
 function sessionInfo(profile,opener){
   cardHistoryOpener=opener.id;const plugin=pluginById(profile.kind);$("session-info-body").replaceChildren(sessionCopy("p",plugin?.telemetry?.limitation||"Read-only observations. Available values depend on the instrument and enabled adapters."),sessionCopy("p","A reading becomes stale after three source cadences. Paused means the adapter yielded; it does not mean the instrument stopped. No instrument controls are sent."));
   $("session-info").showModal();
+}
+// One way to say how old a reading is, fresh or stale (bench remark, 10/12/2026).
+function readingAge(reading){
+  let seconds=Number.isFinite(reading?.age_seconds)?reading.age_seconds:(Date.now()-Date.parse(reading?.utc))/1000;
+  if(!Number.isFinite(seconds))return "";seconds=Math.max(0,Math.floor(seconds));
+  if(seconds<60)return t("updated {seconds} s ago",{seconds});
+  if(seconds<3600)return t("updated {minutes} min ago",{minutes:Math.floor(seconds/60)});
+  return t("updated {hours} h ago",{hours:Math.floor(seconds/3600)});
+}
+function ageNode(profile,metric,reading,paused){
+  const small=node("small",readingAge(reading));
+  small.dataset.profileId=profile.id;small.dataset.readingAge=metric;small.dataset.paused=String(!!paused);return small;
 }
 function renderSessionBlock(profile,primary=false){
   const block=node("section",undefined,"session-block"),data=cardTelemetry?.card_data?.[profile.id],readings=data?.readings||{},plugin=pluginById(profile.kind);
@@ -23,14 +35,14 @@ function renderSessionBlock(profile,primary=false){
   block.append(headline);
   const grid=node("dl",undefined,"session-values");
   const keyLimited=profile.kind==="seestar"&&makerSessionKeyState!=="verified";
-  const entries=Object.entries(cardLabels).filter(([metric])=>readings[metric]&&(!keyLimited||metric.startsWith("link.")||metric.startsWith("target."))).slice(0,8);
+  const entries=Object.entries(cardLabels).filter(([metric])=>readings[metric]&&(!keyLimited||metric.startsWith("link.")||metric.startsWith("target."))).slice(0,12);
   for(const [metric,label]of entries){const reading=readings[metric],cell=node("div",undefined,reading.stale||paused?"stale":"");
     let value=typeof reading.value==="number"?new Intl.NumberFormat(BridgeI18n.locale,{maximumFractionDigits:2}).format(reading.value):t(cardEnums[reading.value]||reading.value);
-    const units=cardUnits[metric];if(units)value+=" "+(units==="frames"?t("frames"):units);
-    cell.append(node("dt",t(label)),node("dd",value),node("small",reading.stale||paused?t("Last reading {time}",{time:cardTime(reading.utc)}):t("updated {seconds} s ago",{seconds:Math.floor(reading.age_seconds)})));grid.append(cell);
+    const units=cardUnits[metric];if(units)value+=" "+(["frames","steps","MB"].includes(units)?t(units):units);
+    cell.append(node("dt",t(label)),node("dd",value),ageNode(profile,metric,reading,paused));grid.append(cell);
   }
   if(entries.length)block.append(grid);else block.append(node("p",t(cardTelemetry?"No session reading yet.":"Session readings are unavailable. They update automatically."),"small"));
-  if(operation)block.append(node("p",operation.stale||paused?t("Last reading {time}",{time:cardTime(operation.utc)}):t("updated {seconds} s ago",{seconds:Math.floor(operation.age_seconds)}),"small"));
+  if(operation)block.append(node("p",readingAge(operation),"small"));
   let limitation=profile.kind==="seestar"&&!keyLimited?"Read-only observations. Available values depend on the instrument and enabled adapters.":plugin?.telemetry?.limitation;
   if(keyLimited){
     const keyCopy={absent:"Position only. Stacking data needs the Seestar key.",unverified:"Key not yet confirmed",refused:"The Seestar refused this key",storage_unavailable:"Encrypted key storage is unavailable on this bridge."};

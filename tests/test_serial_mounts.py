@@ -156,8 +156,11 @@ class ApiTests(ApiBase):
         mount = created['serial_mount']
         self.assertEqual((mount['name'], mount['tcp_port'], mount['profile'], mount['link_type']), ('NexStar 4/5 SE', 2800, 'nexstar', 'serial_usb'))
         self.assertEqual(c.serial_mounts.detected(), [])                                # no longer only "seen"
-        status, _, devices = call(server, 'GET', '/api/v1/devices', token=client)
-        row = next(d for d in devices['devices'] if d['id'] == mount['id'])
+        def row_now():
+            devices = call(server, 'GET', '/api/v1/devices', token=client)[2]
+            return devices, next(d for d in devices['devices'] if d['id'] == mount['id'])
+        self.assertTrue(until(lambda: row_now()[1]['state'] == 'online'))              # the relay starts just after the declaration
+        devices, row = row_now()
         self.assertEqual((row['link_type'], row['kind'], row['state'], row['client_connected'], row['endpoint']['port']), ('serial_usb', 'mount', 'online', False, 2800))
         self.assertIn('wifi', {d['link_type'] for d in devices['devices']})            # Wi-Fi telescope in the same list
         # Connect to the relay as the app would.

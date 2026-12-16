@@ -1,5 +1,6 @@
 /** Installing a camera driver from the bridge, and what the first boot did with Setup's drivers, in an isolated demo. */
 import assert from 'node:assert/strict';
+import {showRoute} from './browser-helpers.mjs';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {cp,mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
@@ -29,7 +30,7 @@ try{
  browser=await chromium.launch({headless:true,...process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}});
  const page=await browser.newPage({viewport:{width:1280,height:1000}});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`http://127.0.0.1:${port}`);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});
- await page.locator('#nav-configuration').click();await page.locator('#tab-cameras').click();await page.waitForFunction(()=>cameraDrivers!==null);
+ await showRoute(page,'cameras');await page.waitForFunction(()=>cameraDrivers!==null);
  await page.locator('#camera-driver-atik').waitFor();
  // Setup outcomes, in plain words, on the row they concern; an unknown manufacturer under the list.
  assert.match(await page.locator('#camera-driver-setup-atik').innerText(),/The file Astro Bridge Setup placed on the card is not the expected one\. It was not installed\./);
@@ -52,7 +53,7 @@ try{
  await page.evaluate(async()=>{await cameraRequest('/demo','POST',{internet:false},cameraRevision);});
  await page.locator('#camera-driver-install-player_one').click();await page.locator('#camera-driver-accept').click();
  await page.locator('#camera-driver-install-state-player_one').filter({hasText:'No Internet connection'}).waitFor();
- assert.match(await page.locator('#camera-driver-player_one').innerText(),/Connect it to a Wi-Fi network with Internet in Networks, then try again\. You can also write the card again with Astro Bridge Setup and tick this driver\./);
+ assert.match(await page.locator('#camera-driver-player_one').innerText(),/Connect it to a Wi-Fi network with Internet in Bridge › Network, then try again\. You can also write the card again with Astro Bridge Setup and tick this driver\./);
  assert.equal(await page.locator('#camera-driver-install-player_one').innerText(),'Try again');
  await page.locator('#camera-sdk').screenshot({path:resolve(output,'offline-en.png')});
  results.push('Offline: the row says what to do (Networks, or Setup) and offers Try again');

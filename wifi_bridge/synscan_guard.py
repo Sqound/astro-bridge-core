@@ -17,7 +17,7 @@ Only an axis turning in the continuous mode faster than THRESHOLD_MULTIPLE
 times the sidereal rate (or in the high-speed mode) is stopped: ``:K`` (the
 board decelerates), repeated every 0.5 s until ``:f`` reads it standing, then
 ``:L`` (instant stop) after ESCALATE_SECONDS. A tracking (sidereal, lunar,
-solar: about 1x on an equatorial mount, at most 32x as PlanAstro writes it) is
+solar: about 1x on an equatorial mount, at most 32x as OmnAstro writes it) is
 never touched, nor a GoTo, which the board ends by itself. No tracking is
 restored afterwards: the app halts the tracking before a glide (the same axis
 cannot do both) and does not restore it after one either.
@@ -36,10 +36,10 @@ import time
 PORT = 11880
 SIDEREAL_SECONDS = 86164.0905
 
-# PlanAstro's foreground poll is 2 s (mountDefaultPollInterval): 3 s of silence
+# OmnAstro's foreground poll is 2 s (mountDefaultPollInterval): 3 s of silence
 # is that poll plus a Wi-Fi hiccup, never one missed reply.
 SILENCE_SECONDS = 3.0
-# Tracking as PlanAstro writes it is at most 32x (lunar or solar near the zenith
+# Tracking as OmnAstro writes it is at most 32x (lunar or solar near the zenith
 # of an alt-azimuth mount); its continuous glides start at 128x (90x per axis on
 # a diagonal). Anything at 64x or less is left alone.
 THRESHOLD_MULTIPLE = 64.0

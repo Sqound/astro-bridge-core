@@ -1,4 +1,4 @@
-import {clickUserControl} from "./browser-helpers.mjs";
+import {clickUserControl,showRoute} from "./browser-helpers.mjs";
 /** Real service-worker lifecycle against a disposable production Python demo app.
  * Loopback is a browser development secure context, not phone TLS/trust proof.
  */
@@ -44,10 +44,15 @@ try{
     initialEntered=true;await new Promise(resolve=>releaseInitial=resolve);await route.fulfill({response});
   });
   await page.goto(url);
-  await check("typing before a slow first unauthenticated status response is preserved",async()=>{
-    await wait(()=>initialEntered);await page.locator('#login-password').pressSequentially('initial-draft',{delay:80});
+  // The password field exists only while the sign-in card is shown (bench remark, 10/12/2026):
+  // before the first status answers, nothing can be typed, then the card opens ready for input.
+  await check("sign-in waits for a slow first unauthenticated status, then accepts typing",async()=>{
+    await wait(()=>initialEntered);
+    assert.equal(await page.locator('#login').isVisible(),false);assert.equal(await page.locator('#login-password').isDisabled(),true);
     const response=page.waitForResponse(r=>r.url().endsWith('/api/status')&&r.status()===401);
     releaseInitial();await response;await page.waitForFunction(()=>!polling);
+    assert.equal(await page.locator('#login').isVisible(),true);assert.equal(await page.locator('#login-password').isEnabled(),true);
+    await page.locator('#login-password').pressSequentially('initial-draft',{delay:80});
     assert.equal(await page.locator('#login-password').inputValue(),'initial-draft');
     assert.equal(await page.locator('#login-password').evaluate(e=>e===document.activeElement),true);
     await page.unroute('**/api/status');await page.locator('#login-password').fill('');
@@ -94,17 +99,17 @@ try{
     await page.evaluate(()=>{location.hash='#networks?section=connection-mode';});
     assert.equal(await page.locator('#dashboard').isVisible(),false);
     await login();await page.waitForFunction(()=>document.activeElement?.id==='connection-mode-form');
-    assert.equal(await page.locator('#nav-networks').getAttribute('aria-selected'),'true');
-    await page.locator('#connection-mode').focus();await page.evaluate(()=>refresh());await page.waitForFunction(()=>!polling);
-    assert.equal(await page.locator('#connection-mode').evaluate(e=>e===document.activeElement),true);
-    await page.locator('#nav-telescopes').click();
+    assert.equal(await page.locator('#nav-bridge').getAttribute('aria-selected'),'true');assert.equal(await page.evaluate(()=>location.hash),'#bridge?section=connection-mode');
+    await page.locator('#connection-mode-segments [aria-checked="true"]').focus();await page.evaluate(()=>refresh());await page.waitForFunction(()=>!polling);
+    assert.equal(await page.locator('#connection-mode-segments [aria-checked="true"]').evaluate(e=>e===document.activeElement),true);
+    await page.locator('#nav-telescopes').click();await page.locator('#view-telescopes').waitFor();
     await page.evaluate(()=>{location.hash='#networks?section=connection-mode';});
     await page.waitForFunction(()=>document.activeElement?.id==='connection-mode-form');
-    await page.locator('#connection-mode').focus();await page.evaluate(()=>refresh());await page.waitForFunction(()=>!polling);
-    assert.equal(await page.locator('#connection-mode').evaluate(e=>e===document.activeElement),true);
+    await page.locator('#connection-mode-segments [aria-checked="true"]').focus();await page.evaluate(()=>refresh());await page.waitForFunction(()=>!polling);
+    assert.equal(await page.locator('#connection-mode-segments [aria-checked="true"]').evaluate(e=>e===document.activeElement),true);
     await page.evaluate(()=>{location.hash='#configuration/general?section=updates';});
     await page.waitForFunction(()=>document.activeElement?.id==='update-heading');
-    assert.equal(await page.locator('#tab-general').getAttribute('aria-selected'),'true');
+    assert.equal(await page.locator('#nav-bridge').getAttribute('aria-selected'),'true');assert.equal(await page.evaluate(()=>location.hash),'#bridge?section=updates');
     await page.evaluate(()=>{location.hash='#configuration/pwa';});
     await page.locator('#push-category-boot').waitFor({state:'attached'});
     const labels=await page.locator('[id^="push-category-"]').count();assert.equal(labels,8);
@@ -116,10 +121,10 @@ try{
   });
   await check("first home save without a new administrator code preserves browser authentication",async()=>{
     const before=await page.evaluate(async()=>(await(await fetch('/api/status')).json()).event_context);
-    await page.locator('#nav-networks').click();await page.locator('#simple-home-settings').click();
+    await page.locator('#nav-bridge').click();await page.locator('#simple-home-settings').click();
     await page.locator('#network-interface').selectOption({label:'USB adapter A'});
     await page.locator('#network-ssid').fill('PWA FIRST HOME DEMO');await page.locator('#network-password').fill('synthetic-home-password');
-    assert.equal(await page.locator('#initial-admin').inputValue(),'');
+    assert.equal(await page.locator('#initial-admin').count(),0);
     const response=page.waitForResponse(r=>r.url().endsWith('/api/config')&&r.request().method()==='POST');
     await page.locator('#network-save').click();assert.equal((await(await response).json()).sessions_invalidated,false);
     await page.locator('#editor').waitFor({state:'hidden'});assert.equal(await page.locator('#login').isVisible(),false);
@@ -127,7 +132,7 @@ try{
     const after=await page.evaluate(async()=>(await(await fetch('/api/status')).json()).event_context);assert.equal(after,before);
   });
   await check("real authentication loss clears drafts once while later login typing stays intact",async()=>{
-    await page.locator('#nav-configuration').click();await page.locator('#tab-telescopes').click();await page.locator('#add-scope').click();await page.locator("#discovery-manual").click();await page.locator("#profile-advanced").evaluate(e=>e.open=true);await page.locator("#physical-advanced").evaluate(e=>e.open=true);
+    await showRoute(page,'bridge/advanced/saved');await page.locator('#add-scope').click();await page.locator("#discovery-manual").click();await page.locator("#profile-advanced").evaluate(e=>e.open=true);await page.locator("#physical-advanced").evaluate(e=>e.open=true);
     await page.locator('#network-password').fill('expired-private-draft');
     await page.evaluate(()=>document.getElementById('login-password').value='hidden-auth-canary');
     await context.clearCookies();await page.evaluate(()=>refresh());await page.locator('#login').waitFor({state:'visible'});
@@ -143,7 +148,7 @@ try{
     await page.evaluate(()=>navigator.serviceWorker.ready);await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     const cached=await page.evaluate(async()=>{const names=await caches.keys();return Promise.all(names.map(async name=>({name,keys:(await(await caches.open(name)).keys()).map(r=>new URL(r.url).pathname)})));});
     assert.equal(cached.length,1);
-    assert.deepEqual([...cached[0].keys].sort(),["/","/app.js","/apple-touch-icon.png","/cameras.js","/events.js","/i18n.js","/icon-192.png","/icon-512.png","/manifest.webmanifest","/push.js","/pwa.js","/secure.js","/session-cards.js","/session-page.js","/style.css","/theme.js"].sort());
+    assert.deepEqual([...cached[0].keys].sort(),["/","/app.js","/apple-touch-icon.png","/cameras.js","/events.js","/i18n.js","/icon-192.png","/icon-512.png","/manifest.webmanifest","/push.js","/pwa.js","/secure.js","/session-cards.js","/session-page.js","/spaces.js","/style.css","/theme.js"].sort());
     assert.ok(cached[0].keys.every(path=>!path.startsWith("/api")&&!path.includes("login")));
     assert.equal(await page.evaluate(()=>isSecureContext),true);
     for(const [scheme,color] of [["dark","#0a0d0b"],["light","#f7f4ee"]]){
@@ -157,10 +162,10 @@ try{
     await tab.locator("#login-password").fill("12345678");await tab.locator("#login-form button").click();await tab.locator("#dashboard").waitFor({state:"visible"});
     assert.equal(await tab.evaluate(()=>isSecureContext),false);
     assert.equal(await tab.evaluate(()=>"serviceWorker"in navigator?navigator.serviceWorker.getRegistrations().then(r=>r.length):0),0);
-    await tab.locator("#nav-configuration").click();await tab.locator("#tab-pwa").click();assert.match(await tab.locator("#pwa-context").textContent(),/HTTPS/);await lan.close();
+    await tab.evaluate(()=>{location.hash="#bridge/app";});await tab.locator("#pwa-context").waitFor({state:"visible"});assert.match(await tab.locator("#pwa-context").textContent(),/HTTPS/);await lan.close();
   });
   await check("one failed status poll preserves editor but disables writes",async()=>{
-    await page.locator("#nav-configuration").click();await page.locator("#tab-telescopes").click();await page.locator("#add-scope").click();await page.locator("#discovery-manual").click();await page.locator("#profile-advanced").evaluate(e=>e.open=true);await page.locator("#physical-advanced").evaluate(e=>e.open=true);
+    await showRoute(page,"bridge/advanced/saved");await page.locator("#add-scope").click();await page.locator("#discovery-manual").click();await page.locator("#profile-advanced").evaluate(e=>e.open=true);await page.locator("#physical-advanced").evaluate(e=>e.open=true);
     await page.locator("#profile-name").fill("PRIVATE DRAFT P4A");await page.locator("#network-ssid").fill("PRIVATE SSID P4A");await page.locator("#network-password").fill("private-draft-pass");
     await page.evaluate(()=>{
       const option=document.createElement("option");option.value="PRIVATE SELECT CANARY";option.textContent="PRIVATE SELECT CANARY";document.getElementById("network-interface").append(option);
@@ -192,7 +197,7 @@ try{
   });
   await check("reconnect and resume require fresh authenticated status",async()=>{
     await context.setOffline(false);await page.locator("#dashboard").waitFor({state:"visible"});
-    await page.locator("#nav-configuration").click();await page.locator("#tab-general").click();
+    await page.locator("#nav-bridge").click();
     let release,held=false;await context.route("**/api/status",async route=>{if(!held){held=true;await new Promise(resolve=>release=resolve);}await route.continue();});
     await page.evaluate(()=>dispatchEvent(new Event("online")));await page.waitForFunction(()=>document.getElementById("dashboard").inert);
     const before=await page.evaluate(()=>document.getElementById("dashboard").inert);assert.equal(before,true);
@@ -227,7 +232,7 @@ try{
     await wait(()=>(counts.get(initial.operation_id)||0)===1);
     await page.evaluate(()=>{location.hash='#telescopes?profile=replay-a';});
     await page.waitForFunction(()=>document.activeElement?.dataset.profileId==='replay-a');
-    await page.locator('#nav-networks').click();
+    await page.locator('#nav-bridge').click();
     await page.evaluate(()=>{location.hash='#telescopes?profile=replay-a';});
     await page.waitForFunction(()=>document.activeElement?.dataset.profileId==='replay-a');
     await page.locator('#nav-telescopes').focus();await page.evaluate(()=>refresh());await page.waitForFunction(()=>!polling);
@@ -235,7 +240,7 @@ try{
     const before=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("astro-bridge.event-cursor")));
     await context.setOffline(true);await page.locator("#dashboard").waitFor({state:"hidden"});
     assert.equal(await page.locator("#activity-list li").count(),0);assert.equal(await page.locator(".connection-notice").count(),0);
-    assert.equal(await page.locator('#simple-connections [data-profile-id]').count(),0);
+    assert.equal(await page.locator('.device-list [data-profile-id]').count(),0);
     assert.equal(await page.evaluate(names=>names.some(name=>document.documentElement.outerHTML.includes(name)),[first,second]),false);
     const changed=await rpc("POST","/telescopes/replay-b/connect",{mac:radio});
     await live(state=>state.telescopes.some(profile=>profile.id==="replay-b"&&profile.relay_ready));
@@ -254,8 +259,8 @@ try{
     const response=page.waitForResponse(r=>r.url().endsWith("/api/status")&&r.status()===200);release();await response;await context.unroute("**/api/status");
     const toast=page.locator('.connection-notice.ready[data-operation-id="'+changed.operation_id+'"]');await toast.waitFor();
     assert.match(await toast.innerText(),/OUTAGE PRIVATE FIRST disconnected.*OUTAGE PRIVATE SECOND connected/s);
-    assert.equal(await page.locator("#instrument-replay-b .simple-card-heading .badge.online").textContent(),"Connected");
-    assert.equal(await page.locator("#instrument-replay-b .instrument-service").textContent(),"Instrument service is not checked for this family.");
+    assert.equal(await page.locator("#instrument-replay-b p.st.ok").textContent(),"Connected");
+    assert.equal(await page.locator("#instrument-replay-b p.st.warn").count(),0);
     await wait(()=>(counts.get(changed.operation_id)||0)===1);
     await page.locator("#nav-telescopes").click();await page.setViewportSize({width:1280,height:960});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -273,7 +278,7 @@ try{
     assert.ok(await page.evaluate(()=>sessionStorage.getItem("astro-bridge.event-cursor")));
     await context.setOffline(false);await page.waitForFunction(()=>loggedOut&&!polling&&document.getElementById("connection-state").hidden);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem("astro-bridge.event-cursor")),null);
-    assert.equal(await page.locator('#simple-connections [data-profile-id]').count(),0);
+    assert.equal(await page.locator('.device-list [data-profile-id]').count(),0);
     assert.equal(await page.evaluate(names=>names.some(name=>document.documentElement.outerHTML.includes(name)),[first,second]),false);
     assert.equal(await page.locator(".connection-notice").count(),0);assert.equal(await page.locator("#activity-list li").count(),0);
     assert.equal(await page.evaluate(names=>names.some(name=>document.documentElement.outerHTML.includes(name)),[first,second]),false);
@@ -316,7 +321,7 @@ try{
     await stop();await writeFile(resolve(app,"wifi_bridge/static/style.css"),original+"\n/* lifecycle upgrade fixture */\n");await start();
     await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();});
     await page.waitForFunction(()=>!document.getElementById("shell-reload").hidden);assert.equal(await page.locator("#dashboard").isVisible(),false);
-    await page.locator("#shell-reload").click();await page.locator("#login").waitFor({state:"visible"});await login();
+    await page.locator("#shell-reload").click();await page.locator("#dashboard").waitFor({state:"visible"});assert.equal(await page.locator("#login").isVisible(),false);
     assert.notEqual(await page.locator('meta[name="bridge-shell-revision"]').getAttribute("content"),initial);
     await wait(()=>page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return !!r?.active&&!r.installing&&!r.waiting;}));
     assert.equal(await page.evaluate(async()=>(await caches.keys()).filter(n=>n.startsWith("astro-bridge-public-")).length),1);
@@ -324,7 +329,7 @@ try{
   await check("rollback restores original revision without reload loops",async()=>{
     await stop();await writeFile(resolve(app,"wifi_bridge/static/style.css"),original);await start();
     await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();});
-    await page.waitForFunction(()=>!document.getElementById("shell-reload").hidden);await page.locator("#shell-reload").click();await page.locator("#login").waitFor({state:"visible"});await login();
+    await page.waitForFunction(()=>!document.getElementById("shell-reload").hidden);await page.locator("#shell-reload").click();await page.locator("#dashboard").waitFor({state:"visible"});assert.equal(await page.locator("#login").isVisible(),false);
     assert.equal(await page.locator('meta[name="bridge-shell-revision"]').getAttribute("content"),initial);
     assert.equal(await page.locator("#shell-reload").isVisible(),false);
     await page.screenshot({path:resolve(output,"online-install-375.png"),fullPage:true});

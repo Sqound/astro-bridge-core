@@ -2,6 +2,40 @@
 
 All notable changes to Astro Bridge Core. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.4.0 — 2026-12-16
+
+### Added
+
+- **A new web interface in five spaces:** Home, Telescopes, Mounts, Cameras and Bridge replace the three tabs and seven configuration sub-tabs. A rail on a computer, a bottom bar on a phone. Each device has one card with its link (Wi-Fi, home Wi-Fi, USB cable), the action of the moment and a menu for the rest. Wi-Fi capacity is said in one sentence with named slots, and a full bridge says which USB Wi-Fi adapter to add. Everything that left the main screens stays under Bridge, Advanced. Old notification links still open the matching page. Every page fits a 320 px wide screen in the ten languages, with the same tone and terms as the OmnAstro app.
+
+- Browser administrator sessions last 7 days of bridge running time, also capped by the wall clock once it is set, and survive restarts. Only a SHA-256 digest of the session token is stored, in the private `admin-sessions.json`, and the CSRF token is derived from it with a private key. Sign out and every password change end all sessions. App (Bearer) tokens still live 12 hours in memory.
+
+- Seestar: read-only diagnostics once a minute in the telemetry, with tiles for temperature, focus, storage, dew heater and camera, on recent firmware with the experimental mode. A small read every 10 s keeps the link.
+
+- Interface catalogs support plural forms (`key#one`, `key#other` and the other CLDR categories), chosen with `Intl.PluralRules`.
+
+### Changed
+
+- The sign-in screen no longer shows the initial password. It points to the bridge password, the code supplied with the SD card and the installation guide. Demo mode still shows its demo password.
+
+- The Seestar option is called experimental mode everywhere in the interface.
+
+- A camera named by its driver identifier is shown with its maker name.
+
+- Decimal commas in the languages that use them, and a non-breaking hyphen in "Wi-Fi" so it never splits at the end of a line.
+
+### Fixed
+
+- After the adapter roles changed, the hotspot did not come back: the bridge stopped hostapd while hostapd still waited up to 5 s for the regulatory channel list. Readiness now waits while hostapd reports `COUNTRY_UPDATE` or `HT_SCAN`.
+
+- At boot, when the home Wi-Fi failed once, the recovery hotspot could take the home Wi-Fi radio and cut the home Wi-Fi for about a minute. During the first minute after start the home radio is left to the home Wi-Fi retry, and no "no free adapter" warning is written. The home Wi-Fi failure line names the failing `nmcli` command, the stage and the NetworkManager reason, never a network name or a password.
+
+- Raspberry Pi 5 image: Restart the bridge was hidden and `/api/reboot` refused, because the Pi 5 marker was not read for this capability.
+
+- Keyboard focus stays on a card action when the action changes, for example from Disconnect to Connect.
+
+- The restart message no longer asks to sign in again.
+
 ## 1.3.0 — 2026-12-09
 
 ### Added

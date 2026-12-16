@@ -44,12 +44,12 @@ try {
  });
  await check('See more opens a deep-linked history page with older journal entries',async()=>{
   await page.locator('#activity-toggle').click();await page.locator('#activity-more').click();await page.waitForURL('**/#activity');await page.waitForFunction(()=>document.querySelectorAll('#activity-list li').length===77);assert.equal(await page.locator('#view-activity').isVisible(),true);assert.equal(await page.locator('#activity-popover').isVisible(),false);assert.match(await page.locator('#activity-list li').last().innerText(),/Scope 1:/);
-  assert.ok(await page.locator('#activity-title').evaluate(e=>parseFloat(getComputedStyle(e).fontSize)<=20));await page.locator('#activity-back').click();await page.waitForURL('**/#telescopes');
+  assert.ok(await page.locator('#activity-title').evaluate(e=>parseFloat(getComputedStyle(e).fontSize)<=20));await page.locator('#activity-back').click();await page.waitForURL('**/#home');
  });
- await check('preferences are grouped in one menu; titles and decorative eyebrows are absent',async()=>{
+ await check('preferences are grouped in one menu; decorative eyebrows are absent and each space has one visible title',async()=>{
   assert.equal(await page.locator('#theme-toggle').isVisible(),false);await page.locator('#user-menu>summary').click();assert.equal(await page.locator('#theme-toggle').isVisible(),true);assert.equal(await page.locator('#logout').isVisible(),true);
   await page.locator('#locale-menu>summary').click();await page.locator('button[data-locale="fr"]').click();await page.waitForFunction(()=>BridgeI18n.locale==='fr');assert.equal(await page.locator('#activity-toggle').getAttribute('aria-label'),'Activité');await page.locator('#locale-menu>summary').click();await page.locator('button[data-locale="en"]').click();
-  await page.keyboard.press('Escape');await page.locator('#nav-configuration').click();assert.equal(await page.locator('#configuration-title').evaluate(e=>getComputedStyle(e).position),'absolute');assert.doesNotMatch(await page.locator('#view-configuration').innerText(),/YOUR DEVICE/);assert.equal(await page.locator('#activity-panel').count(),0);
+  await page.keyboard.press('Escape');await page.locator('#nav-bridge').click();await page.locator('#bridge-title').waitFor();assert.equal(await page.locator('#bridge-title').isVisible(),true);assert.doesNotMatch(await page.locator('#view-bridge').innerText(),/YOUR DEVICE/);assert.equal(await page.locator('#activity-panel').count(),0);
  });
  await check('mobile popover and preferences fit a 320px screen',async()=>{
   await page.setViewportSize({width:320,height:780});await page.locator('#activity-toggle').click();let box=await page.locator('#activity-popover').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=321,JSON.stringify(box));await page.locator('#user-menu>summary').click();assert.equal(await page.locator('#activity-popover').isVisible(),false);box=await page.locator('.user-menu-panel').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=321,JSON.stringify(box));assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.keyboard.press('Escape');

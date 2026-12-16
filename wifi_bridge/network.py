@@ -99,6 +99,27 @@ class NetworkIsolationError(NetworkError):
         super().__init__('Isolated connection unavailable. Check namespace support, Wi-Fi driver and host tools.')
 
 
+# Fixed nmcli words only: the rest of a command line may name a network or carry a secret.
+NMCLI_WORDS = {'connection', 'device', 'radio', 'general', 'networking', 'up', 'down', 'add', 'modify',
+               'delete', 'reload', 'set', 'show', 'wifi', 'rescan', 'list', 'connect', 'disconnect', 'reapply'}
+
+
+def command_words(args):
+    """The program and, for nmcli, its fixed sub-command words, for error messages."""
+    if args[0] != 'nmcli':
+        return args[0]
+    words, skip = [], False
+    for arg in args[1:]:
+        if skip: skip = False; continue
+        if arg.startswith('-'):
+            skip = arg in ('-w', '--wait', '-g', '--get-values', '-f', '--fields', '-m', '--mode', '-c', '--colors', '-e', '--escape')
+            continue
+        if arg not in NMCLI_WORDS: break
+        words.append(arg)
+        if len(words) == 3: break
+    return ' '.join(['nmcli'] + words)
+
+
 def run(args, timeout=20, check=True, input=None):
     try:
         def execute(command):
@@ -113,7 +134,7 @@ def run(args, timeout=20, check=True, input=None):
                 and re.search(r'^Error: Connection activation failed: \(7\)(?:\s|$)',
                               getattr(result, 'stderr', '') or '', re.M)):
             raise NetworkAuthenticationError()
-        error = NetworkError("System command failed: " + args[0])
+        error = NetworkError("System command failed: " + command_words(args))
         if args[0] == 'nmcli' and 'connection' in args and 'up' in args:
             # Only the numeric code is kept: the text may name a network.
             code = re.search(r'^Error: Connection activation failed: \((\d{1,3})\)(?:\s|$)',
@@ -705,12 +726,31 @@ class LinuxNetwork:
             if not isinstance(listing, str) or not marker.search(listing): return
             if attempt < 15: time.sleep(.25)
 
+    # hostapd waits up to 5 s in COUNTRY_UPDATE for the kernel's channel list after
+    # setting the country; when the kernel sends no update (Pi 5, global regulatory
+    # domain 98) the whole wait elapses (bench 16/12/2026). Stopping it then left the
+    # bridge without AP.
+    AP_TRANSITIONAL_STATES = ('COUNTRY_UPDATE', 'HT_SCAN')
+    AP_TRANSITIONAL_SECONDS = 8
+
+    def _hostapd_state(self, name):
+        status = run(['hostapd_cli', '-p', '/run/wifi-bridge-hostapd', '-i', name, 'status'], timeout=2, check=False)
+        states = re.findall(r'^state=([A-Z_]+)$', status, re.M) if isinstance(status, str) else []
+        return states[0] if len(states) == 1 else ''
+
     def _wait_hotspot_ready(self, device):
-        for attempt in range(8):
+        extra = int(self.AP_TRANSITIONAL_SECONDS / .25)
+        attempt = 0
+        while True:
             if self.connected('setup', device):
                 return
-            if attempt < 7:
-                time.sleep(.25)
+            attempt += 1
+            if attempt >= 8:
+                # Past the usual 2 s, keep waiting only while hostapd itself says it is still starting.
+                if extra <= 0 or self._hostapd_state(device['name']) not in self.AP_TRANSITIONAL_STATES:
+                    break
+                extra -= 1
+            time.sleep(.25)
         raise NetworkError('The hotspot or its DHCP server did not start.')
 
     # Seconds during which a newly started AP must keep its radio in AP mode.

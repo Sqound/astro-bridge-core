@@ -17,9 +17,9 @@ function sessionDateNode(tag,started,profile,kind){
 function sessionOpenLink(id){const link=sessionCopy("a","Open session","session-open");link.href="#session/"+encodeURIComponent(id);link.addEventListener("click",()=>$("session-history").close());return link;}
 function sessionPageValid(epoch){return epoch===sessionPageEpoch&&accessReady&&!!state;}
 function syncSessionPage(){
-  const route=location.hash.slice(1),relevant=route.startsWith("session/")||route==="configuration/sessions";
+  const route=location.hash.slice(1),relevant=route.startsWith("session/")||route==="bridge/advanced/storage";
   if(!accessReady||!state)return;
-  if(route===sessionPageRoute){if(route==="configuration/sessions")renderSessionReaders();return;}
+  if(route===sessionPageRoute){if(route==="bridge/advanced/storage")renderSessionReaders();return;}
   sessionPageRoute=route;sessionPageEpoch++;sessionPageData=null;sessionSettingsData=null;
   $("session-delete-dialog").close();$("session-page-content").replaceChildren();$("session-page-feedback").textContent="";
   if(relevant){if(route.startsWith("session/"))loadSessionPage();else loadSessionSettings();}

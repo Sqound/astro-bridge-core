@@ -8,12 +8,14 @@
   const installed=()=>secure()&&(matchMedia("(display-mode: standalone)").matches||navigator.standalone===true);
   const detected=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)?"ios":/Android/.test(navigator.userAgent)?"android":/Mac/.test(navigator.platform)?"macos":/Win/.test(navigator.platform)?"windows":/Linux/.test(navigator.platform)?"linux":"";
   $("setup-os").value=detected;
+  function showAppPage(){if(location.hash!=="#bridge/app"){location.hash="#bridge/app";applyNavigation();}}
   function openGuide(){
+    showAppPage();
     $("https-settings").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});
     $("setup-os").focus({preventScroll:true});
   }
   for(const link of document.querySelectorAll("[data-setup-link]"))link.addEventListener("click",event=>{event.preventDefault();openGuide();});
-  for(const link of document.querySelectorAll("[data-notifications-link]"))link.addEventListener("click",event=>{event.preventDefault();$("pwa-settings").scrollIntoView({block:"start"});$("push-enable").focus({preventScroll:true});});
+  for(const link of document.querySelectorAll("[data-notifications-link]"))link.addEventListener("click",event=>{event.preventDefault();showAppPage();$("pwa-settings").scrollIntoView({block:"start"});$("push-enable").focus({preventScroll:true});});
   $("setup-os").addEventListener("change",render);
   const set=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text;};
   const errors={SYSTEM_SHUTTING_DOWN:"The bridge is stopping or a reboot is already scheduled.",HTTPS_UNSUPPORTED:"This OS does not provide the required certificate helper. An app update cannot install it.",HTTPS_BUSY:"A secure access operation is already running.",HTTPS_REFRESH_LIMITED:"Wait before refreshing certificate diagnostics again.",UPDATE_IN_PROGRESS:"An application update or recovery is in progress.",REAUTHENTICATION_FAILED:"The current web interface password is incorrect.",REAUTHENTICATION_LIMITED:"Too many password checks. Try again in a minute.",HTTPS_CLOCK_UNVERIFIED:"Synchronize current UTC or independently verify it for this operation.",HTTPS_OPERATION_FAILED:"The certificate operation failed. Refresh diagnostics before retrying.",HTTPS_CERTIFICATE_UNAVAILABLE:"A validated public CA certificate is not available."};

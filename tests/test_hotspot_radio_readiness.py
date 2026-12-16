@@ -67,6 +67,30 @@ class HotspotRadioReadiness(unittest.TestCase):
     def test_unready_ap_is_not_accepted_after_bounded_poll(self):
         with tempfile.TemporaryDirectory() as tmp:
             net = LinuxNetwork(tmp)
-            with patch('wifi_bridge.network.time.sleep'), patch.object(net, 'connected', return_value=False) as connected:
+            with patch('wifi_bridge.network.time.sleep'), patch.object(net, 'connected', return_value=False) as connected, \
+                    patch.object(net, '_hostapd_state', return_value='DISABLED'):
                 with self.assertRaises(NetworkError): net._wait_hotspot_ready({'name':'wlan0'})
             self.assertEqual(connected.call_count, 8)
+
+    def test_country_update_gets_the_time_hostapd_itself_takes(self):
+        # Bench 16/12/2026: without a regulatory database hostapd stays 5 s in COUNTRY_UPDATE;
+        # a 2 s readiness poll stopped it there and left the bridge without its AP.
+        with tempfile.TemporaryDirectory() as tmp:
+            net = LinuxNetwork(tmp)
+            ready = [False] * 20 + [True]
+            with patch('wifi_bridge.network.time.sleep'), patch.object(net, 'connected', side_effect=ready), \
+                    patch.object(net, '_hostapd_state', return_value='COUNTRY_UPDATE'):
+                net._wait_hotspot_ready({'name':'wlan0'})
+            # Still bounded when hostapd never leaves COUNTRY_UPDATE.
+            with patch('wifi_bridge.network.time.sleep'), patch.object(net, 'connected', return_value=False) as connected, \
+                    patch.object(net, '_hostapd_state', return_value='COUNTRY_UPDATE'):
+                with self.assertRaises(NetworkError): net._wait_hotspot_ready({'name':'wlan0'})
+            self.assertEqual(connected.call_count, 8 + int(net.AP_TRANSITIONAL_SECONDS / .25))
+
+    def test_hostapd_state_reads_one_state_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            net = LinuxNetwork(tmp)
+            with patch('wifi_bridge.network.run', return_value='state=COUNTRY_UPDATE\nphy=phy1\n'):
+                self.assertEqual(net._hostapd_state('wlan1'), 'COUNTRY_UPDATE')
+            with patch('wifi_bridge.network.run', return_value=''):
+                self.assertEqual(net._hostapd_state('wlan1'), '')

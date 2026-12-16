@@ -30,18 +30,18 @@ try{
   const catalog=JSON.parse(await readFile(resolve(root,'locales',locale+'.json'),'utf8'));
   await page.evaluate(tag=>BridgeI18n.setLocale(tag),locale);
   for(const width of [320,375,1280]){
-   await page.setViewportSize({width,height:1000});await page.locator('#nav-networks').click();
+   await page.setViewportSize({width,height:1000});await page.locator('#nav-bridge').click();
    assert.equal(await page.locator('#simple-home-name').textContent(),catalog.Ethernet);
    assert.equal(await page.locator('#simple-home-adapter-label').textContent(),catalog['Network adapter']);
    assert.equal(await page.locator('#simple-home-purpose').textContent(),catalog['Ethernet connects Astro Bridge to your private network.']);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,locale+' '+width);
-   await page.locator('#nav-telescopes').click();
+   await page.evaluate(()=>{location.hash='#bridge/advanced/adapters';});await page.locator('#connections-strip').waitFor({state:'visible'});
    assert.ok((await page.locator('#connections-list').textContent()).includes(catalog.Ethernet));
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,locale+' home '+width);
   }
  }
  results.push('Ten natural locales at 320/375/1280: Ethernet home/card/connection strip, no overflow');
- await page.evaluate(()=>BridgeI18n.setLocale('fr'));await page.setViewportSize({width:375,height:1000});await page.locator('#nav-networks').click();
+ await page.evaluate(()=>BridgeI18n.setLocale('fr'));await page.setViewportSize({width:375,height:1000});await page.locator('#nav-bridge').click();
  await page.screenshot({path:resolve(output,'wired-fr-375.png'),fullPage:true});
  assert.equal((await request('GET','/status')).config.home.ssid,'Synthetic saved Wi-Fi');
  await writeFile(fixture,JSON.stringify({connected:false}));

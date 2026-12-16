@@ -24,10 +24,10 @@ try{
  browser=await chromium.launch({headless:true,...process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}});
  const page=await browser.newPage({viewport:{width:375,height:960}});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});
- await page.locator('#nav-configuration').click();await page.locator('#tab-cameras').click();await page.waitForFunction(()=>cameraSettings!==null);
+ await page.locator('#nav-cameras').click();await page.waitForFunction(()=>cameraSettings!==null);await page.locator('#camera-advanced>summary').click();
  await page.locator('#camera-demo-plugged').check();await wait(async()=>(await request('GET','/cameras'))[0]?.alpaca);await page.evaluate(()=>loadCameras());
- assert.equal(await page.locator('#camera-table-body tr').count(),1);await page.locator('#nav-telescopes').click();await page.locator('[data-camera-state="Ready"]').waitFor();
- assert.ok((await page.locator('#camera-cards').innerText()).includes(`http://127.0.0.1:${cameraPort}`));
+ assert.equal(await page.locator('#camera-table-body tr').count(),1);await page.locator('[data-camera-state="Ready"]').waitFor();
+ assert.ok((await page.locator('#camera-cards').innerText()).includes(`127.0.0.1 · port ${cameraPort}`));
  results.push('Production demo starts empty; explicit plug creates a real loopback-only simulator endpoint and ready card');
  const alpaca=async(member,params,client=7)=>{const response=await fetch(`http://127.0.0.1:${cameraPort}/api/v1/camera/0/${member}`,{method:'PUT',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({ClientID:String(client),...params})});return response.json();};
  assert.equal((await alpaca('connected',{Connected:'true'})).ErrorNumber,0);
@@ -60,31 +60,31 @@ try{
   await page.evaluate(()=>loadCameras());
   const card=page.locator('[data-camera-state="'+(state==='ready'?'Ready':'INDI unavailable')+'"]');
   await card.waitFor();
-  assert.equal((await card.innerText()).includes('INDI at 127.0.0.1:7624'),state==='ready');
+  assert.equal((await card.innerText()).includes('127.0.0.1 · port 7624'),state==='ready');
  }
  results.push('Normalized INDI endpoint and unavailability, detected, driver-missing, unsupported-calibration, unstable-attachment and heavy-image fixtures remain distinct');
  fixture={...structuredClone(baseline),owner:{client_id:7,address:'192.0.2.2',since:1,generation:'a'.repeat(32),dhcp_name:'Fictional laptop'},refused:{client_id:8,address:'192.0.2.3',since:2}};
  await page.evaluate(()=>loadCameras());await page.locator('[data-camera-state="Busy"]').waitFor();
  for(const theme of ['light','dark']){await page.evaluate(theme=>{localStorage.setItem("smart-telescope.theme",theme);window.dispatchEvent(new StorageEvent("storage",{key:"smart-telescope.theme",newValue:theme}));},theme);await page.screenshot({path:resolve(output,`camera-home-375-${theme}.png`),fullPage:true});}
- await page.locator('#nav-configuration').click();await page.locator('#tab-cameras').click();
+ await page.locator('#nav-cameras').click();
  assert.equal(await page.locator('#camera-indi').isChecked(),false);
- await page.locator('#camera-indi').check();await page.locator('#camera-save').click();await page.waitForFunction(()=>!cameraPending);assert.equal((await request('GET','/cameras/settings')).settings.indi,true);
- await page.locator('#camera-indi').uncheck();await page.locator('#camera-save').click();await page.waitForFunction(()=>!cameraPending);assert.equal((await request('GET','/cameras/settings')).settings.indi,false);
- await page.locator('#camera-discover').uncheck();await page.evaluate(()=>refresh());assert.equal(await page.locator('#camera-discover').isChecked(),false);
- await request('PATCH','/cameras/settings',{allowed_subnets:['127.0.0.0/8']});await page.evaluate(()=>loadCameras());await page.locator('#camera-save').click();await page.waitForFunction(()=>document.querySelector('#camera-feedback').textContent.includes('Configuration changed.'));assert.equal(await page.locator('#camera-discover').isChecked(),false);assert.equal((await request('GET','/cameras/settings')).settings.discover,true);
+ await page.locator('#camera-indi').check();await page.waitForFunction(()=>!cameraPending);assert.equal((await request('GET','/cameras/settings')).settings.indi,true);
+ await page.locator('#camera-indi').uncheck();await page.waitForFunction(()=>!cameraPending);assert.equal((await request('GET','/cameras/settings')).settings.indi,false);
+ await page.locator('#camera-discover').uncheck();await page.waitForFunction(()=>!cameraPending);await page.evaluate(()=>refresh());assert.equal(await page.locator('#camera-discover').isChecked(),false);assert.equal((await request('GET','/cameras/settings')).settings.discover,false);
+ const outdated=await page.evaluate(()=>cameraRevision);await request('PATCH','/cameras/settings',{allowed_subnets:['127.0.0.0/8']});await page.evaluate(revision=>{cameraRevision=revision;},outdated);await page.locator('#camera-discover').check();await page.waitForFunction(()=>document.querySelector('#camera-feedback').textContent.includes('Configuration changed.'));await page.waitForFunction(()=>!cameraPending);assert.equal(await page.locator('#camera-discover').isChecked(),false);assert.equal((await request('GET','/cameras/settings')).settings.discover,false);
  await page.evaluate(()=>BridgeI18n.setLocale('de'));
  assert.equal(await page.locator('#camera-feedback').textContent(),await page.evaluate(()=>t('Configuration changed. Reload it.')));
  await page.evaluate(()=>BridgeI18n.setLocale('en'));
- await page.locator('#camera-reload').click();await page.waitForFunction(()=>document.querySelector('#camera-discover').checked);await page.locator('#camera-discover').uncheck();await page.locator('#camera-save').click();await page.waitForFunction(()=>document.querySelector('#camera-feedback').textContent==='Camera settings saved.');assert.equal((await request('GET','/cameras/settings')).settings.discover,false);
- await page.locator('#camera-serve').uncheck();await page.locator('#camera-save').click();await page.waitForFunction(()=>!cameraPending);assert.equal((await request('GET','/cameras/settings')).settings.serve,false);
- await page.locator('#camera-serve').check();await page.locator('#camera-discover').check();await page.locator('#camera-save').click();await page.waitForFunction(()=>!cameraPending);
- const supportedList=page.locator('#panel-cameras p').filter({has:page.locator('strong[data-i18n="Supported cameras"]')});
+ await page.evaluate(()=>loadCameras());await page.locator('#camera-discover').check();await page.waitForFunction(()=>document.querySelector('#camera-feedback').textContent==='Camera settings saved.');assert.equal((await request('GET','/cameras/settings')).settings.discover,true);
+ await page.locator('#camera-serve').uncheck();await page.waitForFunction(()=>!cameraPending);assert.equal((await request('GET','/cameras/settings')).settings.serve,false);
+ await page.locator('#camera-serve').check();await page.waitForFunction(()=>!cameraPending);assert.equal((await request('GET','/cameras/settings')).settings.serve,true);await page.locator('#camera-discover').uncheck();await page.waitForFunction(()=>!cameraPending);await page.locator('#camera-discover').check();await page.waitForFunction(()=>!cameraPending);assert.equal((await request('GET','/cameras/settings')).settings.discover,true);
+ const supportedList=page.locator('#view-cameras p').filter({has:page.locator('strong[data-i18n="Supported cameras"]')});
  assert.match(await supportedList.innerText(),/ZWO ASI \(SDK availability depends on installation; hardware testing pending\)/);
  await page.locator('[data-help="camera-supported-info"]').click();await page.keyboard.press('Escape');assert.equal(await page.locator('[data-help="camera-supported-info"]').evaluate(e=>e===document.activeElement),true);
  for(const locale of ['en','fr','ja','de','es','it','pt-BR','zh-Hans','zh-Hant','ru']){
   await page.evaluate(locale=>BridgeI18n.setLocale(locale),locale);
   assert.equal(await page.locator('#camera-feedback').textContent(),await page.evaluate(()=>t('Camera settings saved.')),locale+' saved feedback');
-  for(const width of [320,375]){await page.setViewportSize({width,height:960});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),locale+' '+width);assert.ok(await page.locator('#panel-cameras th').evaluateAll(cells=>cells.every(cell=>cell.scrollWidth<=cell.clientWidth+1)),locale+' camera headers '+width);if(width===320&&['de','ru'].includes(locale))await page.screenshot({path:resolve(output,`camera-settings-${locale}-320.png`),fullPage:true});}
+  for(const width of [320,375]){await page.setViewportSize({width,height:960});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),locale+' '+width);assert.ok(await page.locator('#view-cameras th').evaluateAll(cells=>cells.every(cell=>cell.scrollWidth<=cell.clientWidth+1)),locale+' camera headers '+width);if(width===320&&['de','ru'].includes(locale))await page.screenshot({path:resolve(output,`camera-settings-${locale}-320.png`),fullPage:true});}
  }
  await page.evaluate(()=>BridgeI18n.setLocale('en'));await page.setViewportSize({width:1280,height:960});await page.evaluate(()=>{localStorage.setItem('smart-telescope.theme','light');window.dispatchEvent(new StorageEvent('storage',{key:'smart-telescope.theme',newValue:'light'}));});await page.screenshot({path:resolve(output,'camera-settings-1280.png'),fullPage:true});
  results.push('Real INDI, serve and discovery saves; stale revision refuses write and retains draft; explicit reload; polling preserves draft; supported-camera SDK requirement, hardware status and dialog focus; ten complete locales at320px');
@@ -100,12 +100,12 @@ try{
  assert.equal(await page.locator('#camera-driver-dialog-unverified').isVisible(),true,'ZWO SDK 1.42 is not verified on hardware');
  await page.locator('#camera-driver-later').click();assert.equal(await page.locator('#camera-driver-dialog').isVisible(),false);
  fixture={...structuredClone(baseline),id:'usb-zwo',name:'ZWO ASI',driver:'zwo_asi',alpaca:null,owner:null,discovery:{state:'driver_missing'}};
- await page.locator('#nav-telescopes').click();await page.evaluate(()=>loadCameras());await page.locator('[data-camera-id="usb-zwo"]').waitFor();
+ await page.locator('#nav-cameras').click();await page.evaluate(()=>loadCameras());await page.locator('[data-camera-id="usb-zwo"]').waitFor();
  assert.match(await page.locator('[data-camera-id="usb-zwo"]').innerText(),/Install the ZWO ASI driver in Camera drivers below/);
  assert.equal(await page.locator('#camera-sdk-activate-usb-zwo').count(),0);
  results.push('ZWO line offers the same download as the other manufacturers, no licence dialog for a supplied library, camera card points to Camera drivers');
  // gPhoto profile contract fixture: an absent Bayer value must never imply mono.
- await page.locator('#nav-telescopes').click();
+ await page.locator('#nav-cameras').click();
  let generation='a'.repeat(32),profile={attachment_generation:generation,detected:{name:'Detected DSLR',width:4000},values:{name:'Detected DSLR',width:4000},missing:['height','pixel_um_x','pixel_um_y','bits','exposure_min','exposure_max','bayer_pattern'],ready:false},saved=null,failSave=false;
  fixture={...structuredClone(baseline),id:'gphoto-test',name:'Detected DSLR',driver:'gphoto',alpaca:null,owner:null,discovery:{state:'unsupported'},profile:{ready:false,probing:true,missing:profile.missing,attachment_generation:generation}};
  await page.route('**/api/cameras/gphoto-test/profile',async route=>{if(route.request().method()==='GET')return route.fulfill({status:200,json:profile});saved=route.request().postDataJSON();if(failSave)return route.fulfill({status:409,json:{error:{message:'Camera profile changed.'}}});profile={...profile,values:{...profile.values,...saved.values},missing:[],ready:true};fixture.profile.ready=true;return route.fulfill({status:200,json:profile});});
@@ -121,7 +121,7 @@ try{
  results.push('gPhoto detected and missing values, explicit monochrome, draft across polling and ten locales, conflict, save and stale attachment');
  await page.unroute('**/api/cameras/gphoto-test/profile');
  await page.unroute('**/api/cameras');await page.evaluate(()=>loadCameras());
- await page.locator('#nav-configuration').click();await page.locator('#tab-cameras').click();
+ await page.locator('#nav-cameras').click();
  await page.locator('#camera-demo-plugged').uncheck();await page.waitForFunction(()=>!cameraPending);assert.deepEqual(await request('GET','/cameras'),[]);
  // Late authenticated inventory must never repopulate private UI after logout.
  let unblock,heldResolve;const held=new Promise(r=>heldResolve=r),gate=new Promise(r=>unblock=r);await page.route('**/api/cameras',async route=>{heldResolve();await gate;await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([fixture])});});

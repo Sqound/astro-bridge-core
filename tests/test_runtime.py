@@ -32,6 +32,21 @@ class DeploymentTests(Fixture):
             with patch('wifi_bridge.ota.live_platform',side_effect=ValueError('invalid')):
                 self.assertEqual(platform(),'native');self.assertFalse(Updates(self.tmp.name).supported())
 
+    def test_pi5_appliance_may_reboot_its_host(self):
+        self.controller.demo=False
+        with patch.dict(os.environ,{'ASTRO_BRIDGE_PLATFORM':'native'}):
+            with patch('wifi_bridge.runtime.pi5_appliance',return_value=True):
+                caps=capabilities()
+                self.assertEqual(caps['platform'],'native');self.assertTrue(caps['host_reboot'])
+                self.assertEqual(caps['linux_account'],'root')
+                with patch.object(self.net,'reboot'):
+                    self.controller.retry()
+                self.assertIsNotNone(self.controller.action_at)
+            self.controller.action_at=None
+            with patch('wifi_bridge.runtime.pi5_appliance',return_value=False):
+                self.assertFalse(capabilities()['host_reboot'])
+                with self.assertRaises(ValueError):self.controller.retry()
+
     def test_unknown_platform_fails_closed_and_demo_actions_are_simulated(self):
         with patch.dict(os.environ,{'ASTRO_BRIDGE_PLATFORM':'arbitrary'}):
             with self.assertRaises(ValueError):platform()

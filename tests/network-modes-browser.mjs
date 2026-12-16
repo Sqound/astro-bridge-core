@@ -1,4 +1,4 @@
-import {clickUserControl} from "./browser-helpers.mjs";
+import {clickUserControl,showRoute,chooseMode} from "./browser-helpers.mjs";
 /** User-facing controls, OS onboarding and modal privacy against a disposable demo. */
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -22,15 +22,14 @@ try{
  const page=await browser.newPage({viewport:{width:375,height:900}});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`http://127.0.0.1:${port}`);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});
  const check=async(name,fn)=>{await fn();results.push(name);console.log('PASS',name);};
- // Navigation goes through a hash change, a queued task: wait for the page before non-waiting checks such as isVisible.
- await page.locator('#nav-networks').click();await page.locator('#view-networks').waitFor({state:'visible'});
+ await showRoute(page,'bridge');
  await check('three explanatory modes, collapsed advanced access and one stable help modal',async()=>{
   assert.deepEqual(await page.locator('#connection-mode option').evaluateAll(items=>items.map(e=>e.value)),['private','hotspot_isolated','hotspot_shared']);
-  assert.equal(await page.locator('#connection-mode-card details').evaluate(e=>e.open),false);
-  assert.equal(await page.locator('#optional-hotspot').isVisible(),true);
-  await page.locator('#connection-mode').selectOption('hotspot_shared');
-  assert.equal(await page.locator('#optional-hotspot').isVisible(),false);
-  assert.match(await page.locator('#simple-home-purpose').innerText(),/private Wi-Fi supplies Internet.*phone to the hotspot/s);
+  assert.equal(await page.locator('#home-details').evaluate(e=>e.open),false);
+  assert.equal(await page.locator('#optional-hotspot').evaluate(e=>e.hidden),false);
+  await chooseMode(page,'hotspot_shared');assert.equal(await page.locator('#connection-mode-segments [data-mode="hotspot_shared"]').getAttribute('aria-checked'),'true');
+  assert.equal(await page.locator('#optional-hotspot').evaluate(e=>e.hidden),true);
+  assert.match(await page.locator('#simple-home-purpose').textContent(),/private Wi-Fi supplies Internet.*phone to the hotspot/s);
   assert.match(await page.locator('#connection-mode-purpose').innerText(),/Connect your phone.*hotspot.*Internet.*private Wi-Fi/s);
   await page.waitForTimeout(5500);assert.equal(await page.locator('#connection-mode').inputValue(),'hotspot_shared');
   await page.locator('[data-help="connection-mode-info"]').click();
@@ -38,31 +37,30 @@ try{
   assert.equal(await page.locator('#connection-mode-info').evaluate(e=>e.open),true);await page.keyboard.press('Escape');
  });
  await check('save isolated then shared mode through actual guarded config endpoint without changing home intent',async()=>{
-  await page.locator('#connection-mode').selectOption('hotspot_isolated');await page.locator('#connection-mode-save').click();
-  await page.waitForFunction(()=>state.config.connection_mode==='hotspot_isolated');
+  await chooseMode(page,'hotspot_isolated');
   assert.equal(await page.locator('#connection-mode').inputValue(),'hotspot_isolated');
-  assert.equal(await page.locator('#optional-hotspot').isVisible(),false);
-  assert.match(await page.locator('#simple-home-purpose').innerText(),/does not provide Internet/);
-  await page.locator('#connection-mode').selectOption('hotspot_shared');await page.locator('#connection-mode-save').click();
-  await page.waitForFunction(()=>state.config.connection_mode==='hotspot_shared');
+  assert.equal(await page.locator('#optional-hotspot').evaluate(e=>e.hidden),true);
+  assert.match(await page.locator('#simple-home-purpose').textContent(),/does not provide Internet/);
+  await chooseMode(page,'hotspot_shared');
   assert.equal(await page.evaluate(()=>state.config.hotspot_private_lan),false);
   assert.equal(await page.evaluate(()=>state.network_access.internet_verified),false);
-  await page.locator('#connection-mode-card details summary').click();await page.locator('#hotspot-private-lan').check();
+  await showRoute(page,'bridge/advanced/hotspot-lan');await page.locator('#hotspot-private-lan').check();await page.waitForFunction(()=>state.config.hotspot_private_lan===true);
   await page.waitForTimeout(5500);assert.equal(await page.locator('#hotspot-private-lan').isChecked(),true);
  });
  await check('hotspot rename draft survives polling and saving preserves mode and other hotspot settings',async()=>{
-  await page.locator('#hotspot-name').fill('Mon observatoire');
+  await showRoute(page,'bridge/advanced/hotspot');await page.locator('#hotspot-name').fill('Mon observatoire');
   await page.waitForTimeout(5500);assert.equal(await page.locator('#hotspot-name').inputValue(),'Mon observatoire');
   await page.locator('#hotspot-name-form button').click();
   await page.waitForFunction(()=>state.config.hotspot.ssid==='Mon observatoire');
   assert.equal(await page.evaluate(()=>state.config.connection_mode),'hotspot_shared');
-  await page.locator('#connection-mode').selectOption('private');
+  await showRoute(page,'bridge');await chooseMode(page,'private');await showRoute(page,'bridge/advanced/hotspot');
   assert.equal(await page.locator('#optional-hotspot').isVisible(),true);
-  assert.match(await page.locator('#simple-home-purpose').innerText(),/use your instrument apps on that network/);
-  await page.locator('#connection-mode').selectOption('hotspot_shared');
+  assert.match(await page.locator('#simple-home-purpose').textContent(),/use your instrument apps on that network/);
+  await showRoute(page,'bridge');await chooseMode(page,'hotspot_shared');await showRoute(page,'bridge/advanced/hotspot');
   await page.locator('#hotspot-name-form').screenshot({path:resolve(output,'hotspot-name-375.png')});
  });
  await check('hotspot adapter choice survives polling, saves by MAC and excludes occupied radios',async()=>{
+  await showRoute(page,'bridge/advanced/hotspot');
   await page.evaluate(async()=>{const data=configPayload();data.home={mac:state.devices[1].mac,ssid:'Demo home network',open:true};await save(data);});
   const radios=await page.evaluate(()=>({free:state.devices.filter(d=>d.ap!==false&&d.mac!==state.config.home.mac&&!state.config.telescopes.some(p=>p.enabled&&p.mac===d.mac)),home:state.config.home.mac,profile:state.config.telescopes.find(p=>p.enabled)?.mac}));
   const target=radios.free.at(-1).mac;
@@ -85,18 +83,18 @@ try{
   assert.equal(values.content.activity,'Possible content transfer');assert.equal(values.content.state,'active');assert.equal(values.background.activity,'Background status exchanges');assert.equal(values.background.state,'eligible');assert.equal(values.unknown.state,'unknown');
  });
  await check('ten locales fit at 320px and do not erase the mode draft',async()=>{
-  await page.setViewportSize({width:320,height:900});
+  await page.setViewportSize({width:320,height:900});await showRoute(page,'bridge');
   for(const locale of ['en','fr','ja','de','es','it','pt-BR','zh-Hans','zh-Hant','ru']){
    await clickUserControl(page, '#locale-menu summary');await page.locator(`button[data-locale="${locale}"]`).click();await page.waitForFunction(tag=>BridgeI18n.locale===tag,locale);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.equal(await page.locator('#connection-mode').inputValue(),'hotspot_shared');
   }
-  await page.locator('#connection-mode-card').screenshot({path:resolve(output,'network-modes-320.png')});
+  await page.locator('#network-card').screenshot({path:resolve(output,'network-modes-320.png')});
  });
  await check('hotspot adapter options repopulate after logout and login',async()=>{
   const mac=await page.locator('#hotspot-interface').inputValue();
   await clickUserControl(page, '#logout');await page.locator('#login').waitFor({state:'visible'});
   await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();
-  await page.locator('#dashboard').waitFor({state:'visible'});await page.locator('#nav-networks').click();
+  await page.locator('#dashboard').waitFor({state:'visible'});await showRoute(page,'bridge/advanced/hotspot');
   assert.equal(await page.locator('#hotspot-interface').inputValue(),mac);
   assert.ok(await page.locator('#hotspot-interface option').count()>1);
  });

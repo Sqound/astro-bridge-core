@@ -8,7 +8,8 @@ NUMERIC = frozenset('''link.rssi_dbm link.bitrate_mbps link.ping_ms link.loss_pc
 link.bytes_from link.disconnects stack.frames_acquired stack.frames_accepted
 stack.frames_rejected exposure.seconds target.ra_hours target.dec_deg
 battery.percent device.temperature_c env.temperature_c env.humidity_pct
-env.dew_point_c storage.free_mb'''.split())
+env.dew_point_c storage.free_mb storage.total_mb camera.temperature_c
+camera.wide_temperature_c focuser.position_steps'''.split())
 BOOLEAN = frozenset('link.protected mount.tracking mount.slewing mount.at_park battery.charging device.master_present'.split())
 TEXT = frozenset('''link.activity operation.kind operation.state operation.step target.name
 heater.state filter.name error.code camera.state'''.split())

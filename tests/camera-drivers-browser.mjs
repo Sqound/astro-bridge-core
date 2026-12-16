@@ -1,5 +1,6 @@
 /** Camera drivers of several manufacturers on the Cameras page: real demo catalog, then fixtures. */
 import assert from 'node:assert/strict';
+import {showRoute} from './browser-helpers.mjs';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp,mkdir,rm} from 'node:fs/promises';
@@ -24,7 +25,7 @@ try{
  browser=await chromium.launch({headless:true,...process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}});
  const page=await browser.newPage({viewport:{width:1280,height:960}});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`http://127.0.0.1:${port}`);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});
- await page.locator('#nav-configuration').click();await page.locator('#tab-cameras').click();await page.waitForFunction(()=>cameraDrivers!==null);
+ await showRoute(page,'cameras');await page.waitForFunction(()=>cameraDrivers!==null);
  const reload=async()=>{await page.evaluate(()=>loadCameras());await page.waitForTimeout(300);};
  // Real demo catalog: every manufacturer's fingerprints are pinned, so each can be installed and each carries the unverified mark.
  await page.locator('#camera-sdk').waitFor();
@@ -73,7 +74,7 @@ try{
   discovery:{state:discovery,disconnects:0,power_unstable:false},verified_on_hardware:false});
  await page.route('**/api/cameras',r=>r.request().method()==='GET'?r.fulfill({status:200,json:[camera('cam-p1','player_one','driver_missing'),camera('cam-q1','qhyccd','unsupported')]}):r.continue());
  await page.setViewportSize({width:1280,height:960});await page.evaluate(()=>BridgeI18n.setLocale('en'));
- await page.locator('#nav-telescopes').click();await reload();await page.locator('article[data-camera-id="cam-p1"]').waitFor();
+ await showRoute(page,'cameras');await reload();await page.locator('article[data-camera-id="cam-p1"]').waitFor();
  const p1=page.locator('article[data-camera-id="cam-p1"]'),q1=page.locator('article[data-camera-id="cam-q1"]');
  assert.match(await p1.innerText(),/Install the Player One driver in Camera drivers below, then reconnect the camera\./);
  assert.match(await p1.innerText(),/Driver not verified on hardware\. Tell us if it works\./);
@@ -93,7 +94,7 @@ try{
  }
  await page.unroute('**/api/cameras');
  await page.setViewportSize({width:1280,height:960});await page.evaluate(()=>BridgeI18n.setLocale('en'));
- await page.locator('#nav-configuration').click();await page.locator('#tab-cameras').click();
+ await showRoute(page,'cameras');
  results.push('Cameras of unverified manufacturers: what to do and "not verified on hardware" on the card, ten locales at 320 and 375 px');
  // Hardware where the camera service never runs (Pi Zero W).
  await page.unroute('**/api/cameras/drivers');

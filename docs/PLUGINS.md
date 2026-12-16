@@ -265,7 +265,7 @@ maker-host/member fetch module stays private until its publication location is d
 `seestar_events_v1` now listens with the supplied owner key. Supplying a key enables
 only profiles without an explicit session-data selection; saved opt-outs remain
 in force. The Session data switch is per profile. The Seestar plugin chip says
-“Session: full (with your key)” when a usable key exists, otherwise “Session:
+“Session: full (with experimental mode)” when a usable key exists, otherwise “Session:
 position only”; this describes capability, not verified event delivery. The
 information dialog states the hardware validation limits. On isolated profiles,
 selected authenticated listening has priority over Alpaca, whose effective

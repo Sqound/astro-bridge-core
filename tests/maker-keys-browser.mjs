@@ -6,6 +6,7 @@ import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {createServer} from 'node:net';
+import {showRoute,useCardMenu} from './browser-helpers.mjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE?pathToFileURL(process.env.PLAYWRIGHT_MODULE).href:'playwright');
@@ -24,23 +25,23 @@ try{
  browser=await chromium.launch({headless:true,...process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}});
  const page=await browser.newPage({viewport:{width:375,height:960}});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});
- await page.locator('#nav-configuration').click();
+ await showRoute(page,'bridge');
  assert.equal(await page.locator('#maker-key-section').isVisible(),false);
- await page.locator('#tab-telescopes').click();
- await page.locator('#profile-seestar-demo-edit').click();
- await page.waitForFunction(()=>document.querySelector('#maker-key-state').textContent==='No key · stacking data unavailable');
+ await showRoute(page,'telescopes');
+ await useCardMenu(page,'seestar-demo','edit');
+ await page.waitForFunction(()=>document.querySelector('#maker-key-state').textContent==='Experimental mode not downloaded · stacking data unavailable');
  await page.locator('[data-help="maker-key-info"]').click();
  assert.equal(await page.locator('#maker-key-info').isVisible(),true);
- assert.ok((await page.locator('#maker-key-info').textContent()).includes('someone with the whole memory card could still recover it'));
+ assert.ok((await page.locator('#maker-key-info').textContent()).includes('Someone with the whole memory card could still recover it'));
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('[data-help="maker-key-info"]').evaluate(el=>document.activeElement===el),true);
  await page.locator('#maker-key-fetch').click();
  await page.waitForFunction(()=>document.querySelector('#maker-key-feedback').textContent==='Internet access is required on the bridge.');
  results.push('Profile-only placement; accessible information dialog; demo never fetches the maker package');
  await page.locator('#maker-key-file').setInputFiles({name:'unusable.pem',mimeType:'text/plain',buffer:Buffer.from('unusable')});
- await page.waitForFunction(()=>document.querySelector('#maker-key-feedback').textContent==='This key file cannot be used.');
+ await page.waitForFunction(()=>document.querySelector('#maker-key-feedback').textContent==='This experimental mode file cannot be used.');
  await page.locator('#maker-key-file').setInputFiles({name:'runtime-key.pem',mimeType:'text/plain',buffer:key});
- await page.waitForFunction(()=>document.querySelector('#maker-key-state').textContent==='Key ready, not yet confirmed by the Seestar');
+ await page.waitForFunction(()=>document.querySelector('#maker-key-state').textContent==='Experimental mode ready, not yet confirmed by the Seestar');
  assert.ok(!(await page.content()).includes(key.toString()),'Key never rendered into DOM');
  assert.equal((await request('GET','/maker-keys')).keys[0].state,'unverified');
  results.push('Unusable file rejected; runtime-only key import encrypted on disposable bridge; key absent from DOM');
@@ -71,9 +72,9 @@ try{
  await page.waitForFunction(()=>document.querySelector('#seestar-session-feedback').textContent==='Session data settings saved.').catch(async error=>{console.log('SESSION_UI',await page.evaluate(()=>({feedback:document.querySelector('#seestar-session-feedback').textContent,checked:document.querySelector('#seestar-session-enabled').checked,disabled:document.querySelector('#seestar-session-enabled').disabled})));throw error;});
  assert.ok((await request('GET','/telemetry')).profiles['seestar-demo'].adapters.includes('seestar_events_v1'));
  results.push('Visible automatic session default; off survives reimport; delayed old GETs cannot overwrite switch/reimport revisions; stale revision refuses change; re-enabled setting persists');
- await page.locator('#close-editor').click();await page.locator('#tab-plugins').click();
- await page.locator('[data-plugin-id="seestar"]').getByText('Session: full (with your key)',{exact:true}).waitFor();
- await page.locator('#tab-telescopes').click();await page.locator('#profile-seestar-demo-edit').click();
+ await page.locator('#close-editor').click();await showRoute(page,'bridge/advanced/devices');
+ await page.locator('[data-plugin-id="seestar"]').getByText('Session: full (with experimental mode)',{exact:true}).waitFor();
+ await showRoute(page,'telescopes');await useCardMenu(page,'seestar-demo','edit');
  await page.waitForFunction(()=>!document.querySelector('#seestar-session-enabled').disabled);
 
 
@@ -87,17 +88,17 @@ try{
  page.once('dialog',dialog=>dialog.dismiss());await page.locator('#maker-key-remove').click();
  assert.equal((await request('GET','/maker-keys')).keys[0].state,'unverified');
  page.once('dialog',dialog=>dialog.accept());await page.locator('#maker-key-remove').click();
- await page.waitForFunction(()=>document.querySelector('#maker-key-state').textContent==='No key · stacking data unavailable');
+ await page.waitForFunction(()=>document.querySelector('#maker-key-state').textContent==='Experimental mode not downloaded · stacking data unavailable');
  assert.equal((await request('GET','/maker-keys')).keys[0].state,'absent');
  results.push('Ten locales at320px; remove cancellation preserves key; confirmed removal clears shared key');
- await page.locator('#close-editor').click();await page.locator('#tab-plugins').click();
+ await page.locator('#close-editor').click();await showRoute(page,'bridge/advanced/devices');
  await page.locator('[data-plugin-id="seestar"]').getByText('Session: position only',{exact:true}).waitFor();
- await page.locator('#tab-telescopes').click();await page.locator('#profile-seestar-demo-edit').click();
+ await showRoute(page,'telescopes');await useCardMenu(page,'seestar-demo','edit');
  results.push('Plugin chip reflects key-supported full session capability and position-only state after removal');
 
- for(const [state,label] of [['verified','Key confirmed by the Seestar'],['refused','The Seestar refused this key'],['storage_unavailable','Encrypted key storage is unavailable on this bridge.']]){
+ for(const [state,label] of [['verified','Experimental mode confirmed by the Seestar'],['refused','The Seestar refused experimental mode'],['storage_unavailable','Encrypted storage for experimental mode is unavailable on this bridge.']]){
   await page.route('**/api/maker-keys',async route=>{const actual=await request('GET','/maker-keys');actual.keys[0].state=state;await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(actual)});});
-  await page.locator('#close-editor').click();await page.locator('#profile-seestar-demo-edit').click();
+  await page.locator('#close-editor').click();await useCardMenu(page,'seestar-demo','edit');
   await page.waitForFunction(text=>document.querySelector('#maker-key-state').textContent===text,label);
   if(state==='storage_unavailable'){assert.equal(await page.locator('#maker-key-fetch').isDisabled(),true);assert.equal(await page.locator('#maker-key-import').isDisabled(),true);}
   await page.unroute('**/api/maker-keys');

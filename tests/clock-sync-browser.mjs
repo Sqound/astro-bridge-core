@@ -42,9 +42,9 @@ try{
  await page.route('**/api/status',async route=>{const reply=await route.fetch();if(!mock)return route.fulfill({response:reply});
   const body=await reply.json();body.bridge_clock={...base,...mock};await route.fulfill({response:reply,json:body});});
  const open=async()=>{await page.goto(`http://127.0.0.1:${port}`);
-  await page.locator('#dashboard,#login-form button').first().waitFor({state:'visible'});await page.waitForTimeout(400);
+  await page.locator('#dashboard:visible,#login-form button:visible').first().waitFor({state:'visible'});await page.waitForTimeout(400);
   if(!await page.locator('#dashboard').isVisible()){await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();}
-  await page.locator('#dashboard').waitFor({state:'visible'});await page.locator('#nav-configuration').click();await page.locator('#tab-general').click();};
+  await page.locator('#dashboard').waitFor({state:'visible'});await page.evaluate(()=>{location.hash='#bridge/advanced/device-name';});await page.locator('#preferences').waitFor({state:'visible'});};// Device name and clock moved to Bridge › Advanced.
  const card=page.locator('section.card:has(#preferences)');
  const shot=async(file)=>{await card.evaluate(e=>e.scrollIntoView({block:'start'}));await page.evaluate(()=>scrollBy(0,-12));await page.waitForTimeout(150);
   const box=await card.boundingBox();await page.screenshot({path:file,clip:{x:Math.max(0,box.x-8),y:Math.max(0,box.y-8),width:Math.min(box.width+16,page.viewportSize().width),height:Math.min(box.height,330)}});};

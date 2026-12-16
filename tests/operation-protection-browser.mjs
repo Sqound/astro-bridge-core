@@ -22,7 +22,7 @@ try{
  browser=await chromium.launch({headless:true,...process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}});
  const page=await browser.newPage({viewport:{width:375,height:960}});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});
- await page.locator('#auto-settings-open').click();
+ await page.evaluate(()=>{location.hash='#bridge/advanced/switching';});await page.locator('#auto-policy-form').waitFor({state:'visible'});
  const flag=page.getByLabel('Protect running instrument operations',{exact:true});
  assert.equal(await flag.isChecked(),false);
  await flag.check();await page.locator('#auto-policy-save').click();
@@ -52,7 +52,7 @@ try{
  await page.waitForFunction(()=>document.querySelector('#auto-policy-feedback').textContent==='Automatic policy saved.');
  assert.equal((await request('GET','/settings')).settings.auto_policy.protect_running_operations,false);
  await page.reload();await page.locator('#dashboard').waitFor({state:'visible'});
- await page.locator('#nav-telescopes').click();await page.locator('#auto-settings-open').click();
+ await page.evaluate(()=>{location.hash='#bridge/advanced/switching';});await page.locator('#auto-policy-form').waitFor({state:'visible'});
  assert.equal(await page.locator('#auto-protect-operations').isChecked(),false);
  results.push('ten complete catalogs at320px; disabling without acknowledgement survives page reload');
  assert.deepEqual(errors,[]);

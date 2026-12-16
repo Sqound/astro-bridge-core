@@ -21,22 +21,22 @@ try{
  const page=await browser.newPage({viewport:{width:375,height:950},colorScheme:'dark'});page.setDefaultTimeout(15000);
  await page.addInitScript(()=>localStorage.setItem('smart-telescope.theme','dark'));
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(`http://127.0.0.1:${port}`);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();
+ await page.goto(`http://127.0.0.1:${port}`);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#nav-telescopes').click();
  await page.waitForFunction(()=>state?.telescopes.some(p=>p.id==='password-demo'&&p.retry_blocked));
- assert.match(await page.locator('#simple-connections').innerText(),/Wi-Fi authentication failed/);
- assert.doesNotMatch(await page.locator('#simple-connections').innerText(),/Connecting to Demo Telescope/);
+ assert.match(await page.locator('#telescope-list').innerText(),/Check Wi-Fi password/);
+ assert.doesNotMatch(await page.locator('#telescope-list').innerText(),/Connecting to Demo Telescope/);
  assert.equal(await page.locator('[id^="simple-disconnect-"][id$="-password-demo"]').count(),1);
  await page.waitForTimeout(5500);assert.equal(JSON.parse(await readFile(counter,'utf8')),1);
- await page.evaluate(()=>document.fonts.ready);await page.locator('#simple-connections').evaluate(el=>el.scrollIntoView({block:'center'}));await page.waitForTimeout(250);
+ await page.evaluate(()=>document.fonts.ready);await page.locator('#telescope-list').evaluate(el=>el.scrollIntoView({block:'center'}));await page.waitForTimeout(250);
  await page.screenshot({path:resolve(output,'password-rejected-page.png'),fullPage:true});
- await page.locator('#simple-connections').screenshot({path:resolve(output,'password-rejected.png')});
+ await page.locator('#telescope-list').screenshot({path:resolve(output,'password-rejected.png')});
  await page.locator('[id^="simple-connect-"][id$="-password-demo"]').first().click();
  await page.locator('#editor').waitFor({state:'visible'});
  assert.equal(await page.locator('#network-password').evaluate(el=>el===document.activeElement),true);
  await page.locator('#network-password').fill('fixed-demo-password');await page.locator('#network-save').click();
  await page.waitForFunction(()=>state.telescopes.some(p=>p.id==='password-demo'&&p.connected&&p.relay_ready));
  assert.equal(JSON.parse(await readFile(counter,'utf8')),2);assert.deepEqual(errors,[]);
- await page.locator('#simple-connections').screenshot({path:resolve(output,'password-corrected.png')});
+ await page.locator('#telescope-list').screenshot({path:resolve(output,'password-corrected.png')});
  console.log('PASS real mobile demo: explicit authentication message, stopped retries, password edit/focus and successful reconnect; zero browser errors');
 }finally{
  if(browser)await browser.close();

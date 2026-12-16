@@ -29,26 +29,30 @@ try{
   const fake=structuredClone(state),device=fake.devices.find(d=>d.mac!==fake.hotspot.mac);
   fake.config.telescopes=[{id:'synthetic-mount',name:'Synthetic mount',kind:'zwo_mount',enabled:true,mac:device.mac,target_ip:'192.168.4.1',ssid:'Synthetic mount'}];
   fake.telescopes=[{id:'synthetic-mount',connected:true,relay_ready:relayReady,interface:device.name,state:'online',service:{state:service,method:'tcp_connect',checked_at_seq:1,failures:service==='not_answering'?1:0}}];
-  renderSimple(fake);
+  // Camera polling re-renders the spaces from the global state: keep the synthetic one there too.
+  state=fake;renderSimple(fake);
  },{service,relayReady});
  for(const relayReady of [true,false]){
   await render('not_answering',relayReady);
-  assert.ok(await page.locator('.instrument-card .instrument-service').allTextContents().then(rows=>rows.includes('Wi-Fi connected · not answering')));
+  assert.ok(await page.locator('#telescope-list [id^="simple-status-"], #mount-list [id^="simple-status-"]').allTextContents().then(rows=>rows.includes('Wi-Fi connected · not answering')));
  }
  results.push('connected card shows not answering independently of forwarding readiness');
  await page.screenshot({path:resolve(output,'service-not-answering-375.png'),fullPage:true});
  for(const locale of ['en','fr','ja','de','es','it','pt-BR','zh-Hans','zh-Hant','ru']){
   await page.evaluate(tag=>BridgeI18n.setLocale(tag),locale);await render('not_answering');
-  const label=await page.locator('.instrument-card .instrument-service').first().textContent();
+  const label=await page.locator('#mount-list [id^="simple-status-"]').first().textContent();
   assert.ok(label.length>0);if(locale!=='en')assert.notEqual(label,'Wi-Fi connected · not answering');
   await page.setViewportSize({width:320,height:960});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,locale);
  }
  results.push('ten translated service labels fit at 320px');
+ // The service check now sits in the device details, opened from the card menu.
+ const serviceDetail=async()=>{await page.locator('#instrument-synthetic-mount-menu>summary').click();await page.locator('#instrument-synthetic-mount-menu-details').click();const text=await page.locator('#profile-info .instrument-service').textContent();await page.locator('#profile-info [data-close-help]').first().click();return text;};
+ await page.locator('#nav-mounts').click();await page.locator('#view-mounts').waitFor();
  await page.evaluate(()=>BridgeI18n.setLocale('en'));await render('ready');
- assert.equal(await page.locator('.instrument-card .instrument-service').first().textContent(),'Instrument service answers.');
+ assert.equal(await serviceDetail(),'Instrument service answers.');
  await render('not_probed');
- assert.equal(await page.locator('.instrument-card .instrument-service').first().textContent(),'Instrument service is not checked for this family.');
+ assert.equal(await serviceDetail(),'Instrument service is not checked for this family.');
  results.push('ready and unprobed states preserve association and explain actual probe coverage');
  assert.deepEqual(errors,[]);
  await writeFile(resolve(output,'results.json'),JSON.stringify({results,errors,simulation:true},null,2));

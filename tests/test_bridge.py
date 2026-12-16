@@ -35,6 +35,9 @@ class Fixture(unittest.TestCase):
         self.devices = self.net.devices()
         self.store = Store(self.tmp.name, self.devices[0]["mac"])
         self.controller = Controller(self.store, self.net, {"password": "bootstrap-test-code"}, demo=True)
+        # Tests run with small synthetic clocks: model a bridge already past its boot wait
+        # (HOME_RADIO_BOOT_GRACE). Boot tests reset ap_boot_at to None themselves.
+        self.controller.ap_boot_at = -10**6
         self.controller.update(devices=self.devices)
 
     def configured(self, changes=None):

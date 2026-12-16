@@ -10,6 +10,7 @@ ASSETS = {
     '/session-page.js': ('session-page.js', 'text/javascript; charset=utf-8'),
     '/session-cards.js': ('session-cards.js', 'text/javascript; charset=utf-8'),
     '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+    '/spaces.js': ('spaces.js', 'text/javascript; charset=utf-8'),
     '/events.js': ('events.js', 'text/javascript; charset=utf-8'),
     '/i18n.js': ('i18n.js', 'text/javascript; charset=utf-8'),
     '/theme.js': ('theme.js', 'text/javascript; charset=utf-8'),

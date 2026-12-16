@@ -15,9 +15,9 @@ from helpers.maker_keys import pem
 from wifi_bridge.config import role_for
 from wifi_bridge.events import EventStore, valid_event
 from wifi_bridge.maker_keys.service import MakerKeys
-from wifi_bridge.maker_keys.verify import send, KEEPALIVE_METHODS
+from wifi_bridge.maker_keys.verify import send, send_read, KEEPALIVE_METHODS, READ_METHODS
 from wifi_bridge.telemetry import Sessions, TelemetryStore
-from wifi_bridge.telemetry.adapters.seestar_events import ADAPTER, Client, Observer, SeestarCollector, normalize, MAX_LINE
+from wifi_bridge.telemetry.adapters.seestar_events import ADAPTER, Client, Observer, SeestarCollector, normalize, normalize_reading, MAX_LINE, READINGS
 from wifi_bridge.telemetry.adapters.alpaca_observer import AlpacaCollector, Observer as AlpacaObserver
 from wifi_bridge.telemetry.engineio import Budget
 
@@ -94,6 +94,7 @@ class ClientTests(unittest.TestCase):
         client=Client('127.0.0.1/8','test0','127.0.0.2',factory=lambda _:None,budget=Budget(lambda:now[0]),clock=lambda:now[0])
         class Stream:
             def settimeout(self,_):pass
+            def sendall(self,_):pass
             def recv(self,_):
                 reads[0]+=1;now[0]=61*reads[0]
                 return b'{"Event":"PiStatus","temp":20}\n'
@@ -126,6 +127,110 @@ class ClientTests(unittest.TestCase):
         self.assertFalse(client.peer_closed);self.assertFalse(worker.is_alive())
 
 
+class ReadPeer:
+    """Authenticates, then answers one round of diagnostic reads by id."""
+    def __init__(self, answers):
+        self.listener=socket.socket();self.listener.bind(('127.0.0.1',0));self.listener.listen(1);self.listener.settimeout(3)
+        self.port=self.listener.getsockname()[1];self.requests=[];self.errors=[]
+        def serve():
+            try:
+                connection,_=self.listener.accept();connection.settimeout(3)
+                with connection, connection.makefile('rb') as stream:
+                    for index in range(3):
+                        value=json.loads(stream.readline(16385))
+                        reply={'id':value['id'],'result':{'str':'synthetic challenge'}} if index==0 else {'id':value['id'],'code':0}
+                        connection.sendall(json.dumps(reply).encode()+b'\n')
+                    for _ in READINGS:
+                        value=json.loads(stream.readline(16385));self.requests.append((value['id'],value['method'],value['params']))
+                    # An event between the answers, answers in reverse order, one unknown id.
+                    connection.sendall(b'{"Event":"PiStatus","temp":21}\n')
+                    for ident,method,_ in reversed(self.requests):
+                        connection.sendall(json.dumps(dict(answers[method],id=ident,jsonrpc='2.0')).encode()+b'\r\n')
+                    connection.sendall(b'{"id":999,"code":0,"result":{"freeMB":1,"totalMB":2}}\n')
+            except (OSError,ValueError) as error: self.errors.append(repr(error))
+        self.thread=threading.Thread(target=serve,daemon=True);self.thread.start()
+    factory=Peer.factory
+    def close(self):self.listener.close();self.thread.join(3)
+
+
+ANSWERS={'get_control_value':{'code':0,'result':{'name':'Temperature','type':'number','value':22.375,'value_wide':0.0}},
+    'get_setting':{'code':0,'result':{'heater_enable':True,'password':'private-sentinel','lang':'private-sentinel'}},
+    'get_disk_volume':{'code':0,'result':{'totalMB':106330,'freeMB':51275}},
+    'get_focuser_position':{'code':0,'result':966},
+    'get_camera_state':{'code':109,'error':'unexpected param','result':{'state':'idle'}}}
+
+
+class DiagnosticReadTests(unittest.TestCase):
+    def test_read_guard_accepts_only_reviewed_reads_and_parameters(self):
+        self.assertEqual(set(READ_METHODS),{'get_control_value','get_setting','get_disk_volume','get_focuser_position','get_camera_state'})
+        self.assertEqual({method for method,_ in READINGS},set(READ_METHODS))
+        for method,params in (('get_device_state',None),('pi_output_set2',{'heater':{'state':True,'value':90}}),('set_setting',None),
+                ('get_test_setting',None),('get_control_value',{'name':'Humidity'}),('get_control_value',None),('get_setting',{'keys':['password']}),
+                ('scope_park',None),('iscope_start_view',None),('get_image',None)):
+            with self.assertRaises(ValueError):send_read(None,1000,method,params)
+        sent=[]
+        send_read(SimpleNamespace(sendall=lambda data:sent.append(bytes(data))),1000,'get_control_value',{'name':'Temperature'})
+        self.assertEqual(sent,[b'{"id":1000,"method":"get_control_value","params":{"name":"Temperature"}}\r\n'])
+    def test_normalize_reading_keeps_named_members_only(self):
+        self.assertEqual(normalize_reading('get_control_value',{'name':'Temperature','value':22.375,'value_wide':0.0}),{'camera.temperature_c':22.375})
+        self.assertEqual(normalize_reading('get_control_value',{'name':'Temperature','value':22.4,'value_wide':18.5}),
+            {'camera.temperature_c':22.4,'camera.wide_temperature_c':18.5})
+        self.assertEqual(normalize_reading('get_control_value',{'name':'Gain','value':80}),{})
+        self.assertEqual(normalize_reading('get_setting',{'heater_enable':False,'password':'private-sentinel'}),{'heater.state':'off'})
+        self.assertEqual(normalize_reading('get_setting',{'heater_enable':1}),{})
+        self.assertEqual(normalize_reading('get_disk_volume',{'totalMB':106330,'freeMB':51275}),{'storage.free_mb':51275,'storage.total_mb':106330})
+        self.assertEqual(normalize_reading('get_disk_volume',{'totalMB':10,'freeMB':51275}),{})
+        self.assertEqual(normalize_reading('get_focuser_position',966),{'focuser.position_steps':966})
+        for value in (True,-1,9.5,'966',None,{'step':966}):self.assertEqual(normalize_reading('get_focuser_position',value),{})
+        self.assertEqual(normalize_reading('get_camera_state',{'state':'idle','name':'ov08b10'}),{'camera.state':'idle'})
+        for state in ('Idle','private sentinel','x'*40,1):self.assertEqual(normalize_reading('get_camera_state',{'state':state}),{})
+        for value in (True,float('nan'),float('inf'),'22',None):
+            self.assertEqual(normalize_reading('get_control_value',{'name':'Temperature','value':value}),{})
+    def test_client_sends_one_round_and_matches_answers_by_id(self):
+        peer=ReadPeer(ANSWERS);self.addCleanup(peer.close)
+        client=Client('127.0.0.1/8','test0','127.0.0.2',factory=peer.factory,budget=Budget(),clock=time.monotonic)
+        events=[];readings=[]
+        with patch('wifi_bridge.telemetry.adapters.seestar_events.READ_FIRST',0):
+            verdict=client.listen(pem(),events.append,lambda:True,read=readings.append)
+        self.assertEqual(verdict,'verified');self.assertFalse(peer.errors)
+        self.assertEqual([(m,p) for _,m,p in peer.requests],list(READINGS))
+        self.assertEqual(sorted(i for i,_,_ in peer.requests),list(range(1000,1000+len(READINGS))))
+        self.assertEqual(len(events),1)
+        merged={}
+        for values in readings:merged.update(values)
+        self.assertEqual(merged,{'focuser.position_steps':966,'storage.free_mb':51275,'storage.total_mb':106330,'heater.state':'on','camera.temperature_c':22.375})
+        self.assertNotIn('private-sentinel',repr(readings))
+        self.assertEqual(client.readings_answered,4)
+    def test_a_small_read_every_10_s_keeps_the_link_between_rounds(self):
+        from wifi_bridge.maker_keys.verify import Handshake
+        now=[0.0];sent=[]
+        client=Client('127.0.0.1/8','test0','127.0.0.2',factory=lambda _:None,budget=Budget(lambda:now[0]),clock=lambda:now[0])
+        client.transport.allow=lambda _:None
+        class Stream:
+            def settimeout(self,_):pass
+            def sendall(self,data):sent.append((now[0],json.loads(bytes(data))))
+            def recv(self,_):
+                now[0]+=1
+                if now[0]>130:raise ConnectionResetError()
+                raise socket.timeout()
+        def run(_self,pem,current,*,listener):
+            listener(Stream(),bytearray());return 'verified'
+        with patch.object(Handshake,'run',run):client.listen(bytearray(),lambda _:None,lambda:True)
+        rounds=[at for at,value in sent if value['id']==1000]
+        beats=[at for at,value in sent if value['id']==1100]
+        self.assertEqual(rounds,[5,65,125])
+        self.assertTrue(all(value['method']=='get_focuser_position' for _,value in sent if value['id']==1100))
+        moments=sorted(rounds+beats)
+        self.assertLessEqual(max(b-a for a,b in zip([0]+moments,moments)),10)
+    def test_reads_can_be_disabled_and_cadence_is_bounded(self):
+        for seconds in (0,29,601,'60',True):
+            with self.assertRaises(ValueError):Client('127.0.0.1/8','test0','127.0.0.2',factory=lambda _:None,budget=Budget(),clock=time.monotonic,read_seconds=seconds)
+        peer=Peer(payload=b'{"Event":"PiStatus","temp":21}\n');self.addCleanup(peer.close)
+        client=Client('127.0.0.1/8','test0','127.0.0.2',factory=peer.factory,budget=Budget(),clock=time.monotonic,read_seconds=None)
+        with patch('wifi_bridge.telemetry.adapters.seestar_events.READ_FIRST',0):client.listen(pem(),lambda _:None,lambda:True)
+        self.assertEqual(peer.methods,['get_verify_str','verify_client','pi_is_verified'])
+
+
 class ObserverTests(unittest.TestCase):
     def setUp(self):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
@@ -151,6 +256,19 @@ class ObserverTests(unittest.TestCase):
         self.assertFalse(readings['battery.percent']['stale'])
         self.assertEqual(self.collector.operation_state(self.p),'unknown')
 
+    def test_diagnostic_readings_reach_cards_and_open_sessions_only(self):
+        self.worker.authenticated()
+        self.worker.read({'camera.temperature_c':22.375,'heater.state':'off','storage.free_mb':51275,'storage.total_mb':106330,'focuser.position_steps':966})
+        readings=self.sessions.readings.snapshot('one',[ADAPTER])
+        self.assertEqual(readings['camera.temperature_c']['value'],22.375)
+        self.assertEqual(readings['heater.state']['value'],'off')
+        self.assertEqual(readings['focuser.position_steps']['value'],966)
+        self.assertFalse(self.sessions.active)
+        ident=self.sessions.touch('one','seestar',['link_v1',ADAPTER],location=self.p['mac'])
+        self.now=10;self.worker.read({'camera.temperature_c':22.5,'focuser.position_steps':966})
+        self.store.flush()
+        rows=self.store.db.execute("SELECT metric FROM samples WHERE session_id=?",(ident,)).fetchall()
+        self.assertEqual([r[0] for r in rows],['camera.temperature_c'])
     def test_exact_mapping_sensitive_fields_never_store(self):
         expected=[{'device.temperature_c':24.5,'battery.percent':78,'battery.charging':True},
             {'stack.frames_accepted':12,'stack.frames_rejected':3,'stack.reject_reason.4':1,'operation.kind':'stacking','operation.state':'running'},

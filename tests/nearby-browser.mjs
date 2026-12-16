@@ -25,8 +25,8 @@ try{
  const check=async(name,fn)=>{await fn();results.push(name);console.log('PASS',name);};
  const login=async()=>{await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});};
  await page.goto(origin);await login();
- await check('recognized unsaved Wi-Fi appears on the home page without opening scan or adding a profile',async()=>{
-  await page.locator('#nearby-telescopes').waitFor({state:'visible'});assert.equal(await page.locator('.nearby-telescope').count(),2);assert.doesNotMatch(await page.locator('#nearby-list').innerText(),/Office/);
+ await check('recognized unsaved Wi-Fi appears in the Telescopes space without opening scan or adding a profile',async()=>{
+  await page.locator('#nav-telescopes').click();await page.locator('#nearby-telescopes').waitFor({state:'visible'});assert.equal(await page.locator('.nearby-telescope').count(),2);assert.doesNotMatch(await page.locator('#nearby-list').innerText(),/Office/);
   assert.equal(explicitScans,0);assert.equal(await page.evaluate(()=>state.config.telescopes.length),0);assert.equal(await page.evaluate(()=>state.nearby_telescopes.interval_seconds),45);
  });
  await check('nearby card fits every language at 320 pixels and retains focus through polls',async()=>{

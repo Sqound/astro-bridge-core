@@ -1,4 +1,4 @@
-import {clickUserControl} from "./browser-helpers.mjs";
+import {clickUserControl,showRoute} from "./browser-helpers.mjs";
 /** Catalog-driven settings and an extra community manifest in an isolated demo. */
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -28,7 +28,7 @@ try{
  const page=await browser.newPage({viewport:{width:375,height:960}});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  const check=async(name,fn)=>{await fn();results.push(name);console.log('PASS',name);};
  const login=async()=>{await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});};
- await page.goto(origin);await login();await page.locator('#nav-configuration').click();await page.locator('#tab-plugins').click();
+ await page.goto(origin);await login();await showRoute(page,'bridge/advanced/devices');
  await check('authenticated catalog lists registered families plus a community fixture with honest evidence',async()=>{
   assert.equal(await page.locator('[data-plugin-id]').count(),7);
   assert.match(await page.locator('[data-plugin-id="synscan"]').innerText(),/Tested in simulation/);
@@ -45,23 +45,23 @@ try{
   await page.keyboard.press('Escape');assert.equal(await page.locator('#plugin-dwarf-info').evaluate(e=>e===document.activeElement),true);
  });
  await check('extra manifest creates a type, preset and persisted profile without core or HTML edits',async()=>{
-  await page.locator('#tab-telescopes').click();await page.locator('#add-scope').click();await page.locator("#discovery-manual").click();await page.locator("#profile-advanced").evaluate(e=>e.open=true);await page.locator("#physical-advanced").evaluate(e=>e.open=true);
+  await showRoute(page,'bridge/advanced/saved');await page.locator('#add-scope').click();await page.locator("#discovery-manual").click();await page.locator("#profile-advanced").evaluate(e=>e.open=true);await page.locator("#physical-advanced").evaluate(e=>e.open=true);
   assert.equal(await page.locator('#profile-kind option').count(),7);await page.locator('#profile-kind').selectOption('community_mount');
   assert.equal(await page.locator('#target-ip').inputValue(),'192.168.5.1');await page.locator('#profile-name').fill('My community mount');await page.locator('#network-ssid').fill('Community_DEMO');await page.locator('#network-open').check();
   await page.waitForTimeout(5500);assert.equal(await page.locator('#profile-name').inputValue(),'My community mount');
   await page.locator('#network-save').click();await page.locator('#editor').waitFor({state:'hidden'});
-  await page.locator('#tab-plugins').click();assert.match(await page.locator('[data-plugin-id="community_mount"]').innerText(),/Configured profiles: 1.*Connected: 0/s);
+  await showRoute(page,'bridge/advanced/devices');await page.waitForFunction(()=>/Configured profiles: 1/.test(document.querySelector('[data-plugin-id="community_mount"]')?.innerText||''));assert.match(await page.locator('[data-plugin-id="community_mount"]').innerText(),/Configured profiles: 1.*Connected: 0/s);
   await page.locator('#plugin-community_mount-info').click();assert.equal(await page.locator('#plugin-info details').evaluate(e=>e.open),false);assert.match(await page.locator('#plugin-info-body').innerText(),/TCP.*12345/s);await page.keyboard.press('Escape');
  });
  await check('community manifest exposes the actual connected app endpoint and updates usage',async()=>{
   await page.evaluate(async()=>{const config=configPayload(),profile=config.telescopes.find(p=>p.kind==='community_mount');profile.mac=state.devices.find(d=>d.mac!==state.hotspot.mac&&d.mac!==config.home.mac).mac;profile.enabled=true;await save(config);});
   await page.waitForFunction(()=>state.telescopes.some(p=>p.community_mount_proxy&&p.relay_ready));
-  await page.locator('#tab-telescopes').click();const profile=await page.evaluate(()=>state.config.telescopes.find(p=>p.kind==='community_mount'));
+  await showRoute(page,'bridge/advanced/saved');const profile=await page.evaluate(()=>state.config.telescopes.find(p=>p.kind==='community_mount'));
   await page.locator(`#profile-${profile.id}-info`).click();assert.match(await page.locator('#profile-info-body').innerText(),/App address: 192\.168\.77\.1 · TCP 12345/);await page.keyboard.press('Escape');
-  await page.locator('#tab-plugins').click();assert.match(await page.locator('[data-plugin-id="community_mount"]').innerText(),/Connected: 1/);
+  await showRoute(page,'bridge/advanced/devices');assert.match(await page.locator('[data-plugin-id="community_mount"]').innerText(),/Connected: 1/);
  });
  await check('generated automatic choices preserve settings and enforce acknowledgement for a newly enabled plugin',async()=>{
-  await page.locator('#tab-general').click();await page.locator('#auto-advanced>summary').click();
+  await showRoute(page,'bridge/advanced/switching');
   assert.equal(await page.locator('#auto-plugin-community_mount').isChecked(),true);await page.locator('#auto-plugin-community_mount').uncheck();await page.locator('#auto-policy-save').click();
   await page.waitForFunction(()=>state.config.auto_policy.community_mount_demand===false);
   await page.locator('#auto-plugin-community_mount').check();await page.locator('#auto-policy-save').click();
@@ -70,7 +70,7 @@ try{
   assert.equal(await page.evaluate(()=>state.config.auto_policy.force_first_profile),false);
  });
  await check('mobile plugin settings and modals fit all ten languages with stable routes',async()=>{
-  await page.locator('#tab-plugins').click();
+  await showRoute(page,'bridge/advanced/devices');
   for(const locale of ['en','fr','ja','de','es','it','pt-BR','zh-Hans','zh-Hant','ru']){
    await clickUserControl(page, '#locale-menu summary');await page.locator(`#locale-menu button[data-locale="${locale}"]`).click();await page.waitForFunction(tag=>BridgeI18n.locale===tag,locale);
    await page.setViewportSize({width:320,height:960});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,locale);
@@ -78,11 +78,11 @@ try{
   }
   await clickUserControl(page, '#locale-menu summary');await page.locator('#locale-menu button[data-locale="fr"]').click();await page.waitForFunction(tag=>BridgeI18n.locale===tag,'fr');await page.screenshot({path:resolve(output,'plugins-320-fr.png'),fullPage:true});
   await page.locator('#plugin-zwo_mount-info').click();await page.screenshot({path:resolve(output,'plugin-details-320-fr.png')});await page.keyboard.press('Escape');
-  await page.reload();await page.locator('#dashboard').waitFor({state:'visible'});assert.equal(new URL(page.url()).hash,'#configuration/plugins');assert.equal(await page.locator('[data-plugin-id]').count(),7);
+  await page.reload();await page.locator('#dashboard').waitFor({state:'visible'});assert.equal(new URL(page.url()).hash,'#bridge/advanced/devices');assert.equal(await page.locator('[data-plugin-id]').count(),7);
  });
  await check('logout clears usage and modal content; login restores catalog-driven controls',async()=>{
   await clickUserControl(page, '#logout');await page.locator('#login').waitFor({state:'visible'});assert.equal(await page.locator('[data-plugin-id]').count(),0);assert.equal(await page.locator('#plugin-info-body').innerText(),'');
-  await login();await page.locator('#nav-configuration').click();await page.locator('#tab-plugins').click();assert.equal(await page.locator('[data-plugin-id]').count(),7);
+  await login();await showRoute(page,'bridge/advanced/devices');assert.equal(await page.locator('[data-plugin-id]').count(),7);
  });
  assert.deepEqual(errors,[]);await writeFile(resolve(output,'browser.json'),JSON.stringify({results,errors,synthetic_community_plugin:true},null,2));
 }finally{if(browser)await browser.close();server.kill('SIGTERM');await Promise.race([once(server,'exit'),new Promise(r=>setTimeout(r,5000))]);if(server.exitCode===null)server.kill('SIGKILL');await rm(folder,{recursive:true,force:true});}

@@ -1,4 +1,4 @@
-import {clickUserControl} from "./browser-helpers.mjs";
+import {clickUserControl,showRoute} from "./browser-helpers.mjs";
 /** Mount profiles and switching settings against an isolated simulated server. */
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -24,7 +24,7 @@ try{
  const check=async(name,fn)=>{await fn();results.push(name);console.log('PASS',name);};
  const data=()=>page.evaluate(()=>state);
  await check('fresh switching settings include both mount families and retain explicit choices',async()=>{
-  await page.locator('#nav-configuration').click();await page.locator('#tab-general').click();await page.locator('#auto-advanced>summary').click();
+  await showRoute(page,'bridge/advanced/switching');
   assert.equal(await page.locator('#auto-zwo-mount-demand').isChecked(),true);assert.equal(await page.locator('#auto-synscan-demand').isChecked(),true);
   await page.locator('#auto-zwo-mount-demand').uncheck();await page.locator('#auto-policy-save').click();
   await page.waitForFunction(()=>state.config.auto_policy.zwo_mount_demand===false);
@@ -32,7 +32,7 @@ try{
   await page.locator('#auto-policy-reload').click();assert.equal(await page.locator('#auto-zwo-mount-demand').isChecked(),false);
  });
  await check('mount presets save without fabricated credentials or physical identity and retain draft edits',async()=>{
-  await page.locator('#tab-telescopes').click();
+  await showRoute(page,'bridge/advanced/saved');
   for(const [kind,name] of [['zwo_mount','AM5N synthetic'],['synscan','SynScan synthetic']]){
    await page.locator('#add-scope').click();await page.locator("#discovery-manual").click();await page.locator("#profile-advanced").evaluate(e=>e.open=true);await page.locator("#physical-advanced").evaluate(e=>e.open=true);await page.locator('#profile-kind').selectOption(kind);
    assert.equal(await page.locator('#target-ip').inputValue(),'192.168.4.1');assert.equal(await page.locator('#network-password').inputValue(),'');
@@ -55,14 +55,14 @@ try{
   }
  });
  await check('home mount service states are independent from association and use the endpoint inventory',async()=>{
-  await page.locator('#nav-telescopes').click();
-  await page.waitForFunction(()=>document.querySelectorAll('.instrument-card').length===1);
+  await showRoute(page,'mounts');
+  await page.waitForFunction(()=>document.querySelectorAll('#mount-list [data-profile-id]').length===2&&document.querySelectorAll('#mount-list .connection-action.secondary').length===1);
   const profile=(await data()).config.telescopes.find(p=>p.enabled),card=page.locator('#instrument-'+profile.id);
   const inventory=await page.evaluate(async()=>await(await fetch('/api/endpoints')).json());
-  const ready=inventory.endpoints.find(p=>p.profile_id===profile.id).paths.filter(p=>p.ready);const primary=ready.find(p=>!p.requires_client_route)||ready[0];assert.ok((await card.innerText()).includes(primary.host+':'+primary.port));
-  for(const [service,badge,message] of [['not_answering','No answer','Wi-Fi connected · not answering'],['ready','Connected','Instrument service answers.'],['not_probed','Connected','Instrument service is not checked for this family.'],['unknown','Connected','Instrument service has not been verified.']]){
+  const ready=inventory.endpoints.find(p=>p.profile_id===profile.id).paths.filter(p=>p.ready);const primary=ready.find(p=>!p.requires_client_route)||ready[0];assert.ok((await card.innerText()).includes(primary.host+' · port '+primary.port));
+  for(const [service,message] of [['not_answering','Wi-Fi connected · not answering'],['ready','Connected'],['not_probed','Connected'],['unknown','Connected']]){
    await page.evaluate(({id,service})=>{const s=structuredClone(state);s.telescopes.find(p=>p.id===id).service={state:service};renderSimple(s);},{id:profile.id,service});
-   assert.equal(await card.locator('.badge').innerText(),badge);assert.equal(await card.locator('.instrument-service').innerText(),message);assert.equal(await card.locator('.primary').count(),1);
+   assert.equal(await card.locator('p.st').first().innerText(),message);assert.equal(await card.locator('.connection-action').count(),1);
   }
   await page.evaluate(()=>renderSimple(state));
  });

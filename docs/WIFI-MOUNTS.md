@@ -253,10 +253,10 @@ GoTo and a 64x glide were left alone. Other SynScan boards are not verified:
 | Step | What the bridge does |
 | --- | --- |
 | Hearing the app | Counts the datagrams relayed towards the mount's UDP 11880 (an owned firewall table that only counts; the relay counter in isolated mode). Never reads them. |
-| Silence | 3 s without a datagram after the app was heard, or after the bridge started. PlanAstro polls every 2 s while it is in front. |
+| Silence | 3 s without a datagram after the app was heard, or after the bridge started. OmnAstro polls every 2 s while it is in front. |
 | Check, once per silence | Asks the mount itself, on its own socket, one frame at a time: `:f` per axis; for an axis running in the continuous mode at low speed, `:a`, `:i`, `:b` (or two `:j` one second apart when `:i` is refused). |
 | Stop | Only an axis turning in the continuous mode faster than 64 times the sidereal rate, or in the high-speed mode: `:K`, again every 0.5 s until `:f` reads it standing, `:L` after 3 s. The app speaking again just before is left alone. |
-| Never | A tracking (sidereal, lunar, solar, at most 32x as PlanAstro writes it), a GoTo (the board ends it itself), the other axis. No tracking is restored. |
+| Never | A tracking (sidereal, lunar, solar, at most 32x as OmnAstro writes it), a GoTo (the board ends it itself), the other axis. No tracking is restored. |
 | Afterwards | The bridge log (`/var/log/wifi-bridge.log` on the Pi 5 image) says at once what was found and stopped; the status carries `synscan_guard` (per mount: `state`, `reason`, `client_silent_seconds`, `last_stop`). |
 
 Limits: an app talking to the mount directly (on the mount's own Wi-Fi) is not

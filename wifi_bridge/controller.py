@@ -22,6 +22,10 @@ from .readiness import ServiceReadiness, empty_service
 from .mount_sleep import WIFI_SLEEP
 from .radio_roles import role_allows, interface_roles
 
+# Seconds after start during which the recovery hotspot never takes the home Wi-Fi radio
+# and a missing free adapter is not yet reported.
+HOME_RADIO_BOOT_GRACE = 60
+
 # A radio whose hotspot failed this many times in a row is tried after the
 # other free radios, without changing the owner's saved adapter choice.
 HOTSPOT_FAILURE_LIMIT = 2
@@ -53,14 +57,25 @@ def home_wifi_log(message):
 
 HOME_RETRY_MESSAGES = {
     'HOME_RETRY_ATTEMPT': 'trying the home Wi-Fi on {name}.',
-    'HOME_RETRY_FAILED': 'the home Wi-Fi retry on {name} failed. It is tried again every 45 seconds.',
-    'HOME_RETRY_FAILED_AP_RESTORED': 'the home Wi-Fi retry on {name} failed. The recovery hotspot is back.',
-    'HOME_RETRY_FAILED_AP_RESTORE_FAILED': 'the home Wi-Fi retry on {name} failed and the recovery hotspot could not start again.',
+    'HOME_RETRY_FAILED': 'the home Wi-Fi retry on {name} failed ({detail}). It is tried again every 45 seconds.',
+    'HOME_RETRY_FAILED_AP_RESTORED': 'the home Wi-Fi retry on {name} failed ({detail}). The recovery hotspot is back.',
+    'HOME_RETRY_FAILED_AP_RESTORE_FAILED': 'the home Wi-Fi retry on {name} failed ({detail}) and the recovery hotspot could not start again.',
     'HOME_RETRY_DEFERRED_AP_RESERVED': 'the home Wi-Fi retry on {name} is deferred: its radio carries the recovery hotspot, which is in use.',
     'HOME_RETRY_DEFERRED_RADIO_BUSY': 'the home Wi-Fi retry on {name} is deferred: the radio is busy ({radio}).',
     'HOME_RADIO_MISSING': 'the home Wi-Fi adapter is missing.',
     'HOME_READY': 'the home Wi-Fi is connected on {name}.',
 }
+
+
+def home_failure_detail(error):
+    """Why a home Wi-Fi attempt failed, for the service log: never an SSID, a password or stderr."""
+    from .network import NetworkAuthenticationError
+    if isinstance(error, NetworkAuthenticationError):
+        return 'the network refused the password'
+    code = getattr(error, 'activation', None)
+    text = str(error) if str(error).startswith(('System command', 'Simulation')) else type(error).__name__
+    stage = getattr(error, 'stage', None)
+    return text + (', stage ' + stage if stage else '') + (', NetworkManager reason ' + str(code) if code is not None else '')
 
 
 class Controller:
@@ -123,6 +138,7 @@ class Controller:
         # Last home Wi-Fi retry reason written to the service log: one line per change, never per cycle.
         self.home_retry_logged = None
         self.ap_failures = {}
+        self.ap_boot_at = None  # first hotspot decision of this run (monotonic)
         self.ap_unconfirmed = None
         self.ap_confirmed = None
         self.routing_conflicts = set()
@@ -897,6 +913,14 @@ class Controller:
                       and (only is None or d['mac']==only['mac']) and self.net.radio_idle(d)]
         # A radio that keeps failing is tried after the other free radios, so a
         # hotspot that cannot run on the saved adapter moves to another one.
+        if self.ap_boot_at is None: self.ap_boot_at = now
+        starting = now - self.ap_boot_at < HOME_RADIO_BOOT_GRACE
+        if emergency and only is None and home_mac and starting:
+            # Bench 16/12/2026: at boot the home Wi-Fi may fail once while NetworkManager and the
+            # USB adapters come up. Taking the home radio then cut the home Wi-Fi for a minute;
+            # during the first 60 s it is left to the home Wi-Fi retry.
+            candidates = [d for d in candidates if d['mac'] != home_mac]
+        adapters_starting = starting and only is None
         candidates.sort(key=lambda d:(self._ap_failing(d),d['mac']==home_mac,d['usb'],d['name']))
         selected = next((d for d in candidates if d['mac'] == preferred
                          and not (self._ap_failing(d) and (len(candidates) > 1 or current))), None)
@@ -916,6 +940,9 @@ class Controller:
         if current:self.protection.reject()
         if not device:
             self.update(setup_ssid='',hotspot={'active':False,'reason':'protected_no_recovery_radio' if emergency and protected else 'selected_adapter_unavailable' if preferred else 'no_free_radio'})
+            if adapters_starting:
+                # Still starting: adapters and NetworkManager come up; no warning, no outage event yet.
+                return None
             if getattr(self, '_hotspot_failure', None) != 'HOTSPOT_RADIO_UNAVAILABLE':
                 self.log('no free Wi-Fi adapter can start the hotspot now. Plug in a USB Wi-Fi adapter or an Ethernet cable, '
                             'or check: rc-service wifi-bridge-ap status')
@@ -1066,9 +1093,11 @@ class Controller:
                         self._home_retry_note('HOME_RETRY_ATTEMPT', home)
                         # Keep a separate AP and all validated routes throughout the blocking command.
                         self.firewall()
+                        self.home_retry_detail='connected, but not associated with the saved network afterwards'
                         try:
                             self.net.connect('home',home,config['home']);home_up=self.net.connected('home',home,config['home'])
-                        except NetworkError:home_up=False
+                        except NetworkError as error:
+                            home_up=False;self.home_retry_detail=home_failure_detail(error)
                         if home_up:self.applied['home']=copy.deepcopy(config['home'])
                         if stopped_ap and not home_up:
                             try:ap=self._ap(devices,set(),emergency=True,only=stopped_ap,now=now)
@@ -1154,7 +1183,8 @@ class Controller:
         observed = getattr(self.net, 'radio_observations', {}).get(name) if device else None
         if observed:
             radio = 'NetworkManager state ' + observed['state'] + ', iw link ' + observed['link']
-        self.home_log(HOME_RETRY_MESSAGES[reason].format(name=name, radio=radio))
+        detail = getattr(self, 'home_retry_detail', None) or 'no reason recorded'
+        self.home_log(HOME_RETRY_MESSAGES[reason].format(name=name, radio=radio, detail=detail))
 
     def retained_forwarding(self):
         """Keep unaffected, still-owned validated routes during free-radio preparation."""

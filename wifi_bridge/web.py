@@ -22,6 +22,7 @@ from .secure_access import SecureAccess
 from .push import PushService
 from . import __version__
 from .build import BUILD_ID
+from .admin_sessions import SessionTable, LIFETIME as SESSION_LIFETIME
 from .pwa import SERVED, compressed, public_asset, revision
 
 
@@ -33,7 +34,9 @@ class WebServer(ThreadingHTTPServer):
     def sessions(self): return self.auth['sessions']
 
     @sessions.setter
-    def sessions(self, value): self.auth['sessions'] = value
+    def sessions(self, value):
+        # Filtered reassignments keep the persistent table; removed tokens leave the disk too.
+        if value is not self.auth['sessions']: self.auth['sessions'].replace(value)
 
     @property
     def attempts(self): return self.auth['attempts']
@@ -47,7 +50,7 @@ class WebServer(ThreadingHTTPServer):
         controller.paired_clients = self.paired_clients
         self.api = shared.api if shared else MobileAPI(controller)
         self.updates = shared.updates if shared else Updates(controller.store.path.parent, controller.demo)
-        self.auth = shared.auth if shared else {'sessions': {}, 'attempts': {}}
+        self.auth = shared.auth if shared else {'sessions': SessionTable(controller.store.path.parent), 'attempts': {}}
         self.auth_lock = shared.auth_lock if shared else threading.Lock()
         self.slots = threading.BoundedSemaphore(capacity)
         self.secure_access = shared.secure_access if shared else SecureAccess(controller)
@@ -82,6 +85,7 @@ class WebServer(ThreadingHTTPServer):
             observer = getattr(self.controller, "vespera_collector", None)
             if observer: observer.close()
             self.controller.telemetry_sessions.close()
+            with self.auth_lock: self.sessions.save()
             self.controller.event_store.close()
             self.push.close()
             self.secure_access.close()
@@ -313,6 +317,9 @@ class Handler(BaseHTTPRequestHandler):
             now = time.monotonic()
             self.server.sessions = {k: v for k, v in self.server.sessions.items() if v["expires"] > now}
             value = self.server.sessions.get(token)
+            if value is None and not bearer:
+                value = self.server.sessions.restore(token)  # a cookie issued before a restart
+            self.server.sessions.touch()
             valid = (value and value.get("kind", "browser") == ("api" if bearer else "browser")
                     and value.get("transport", "http") == self.transport
                     and value.get("tls_identity") == self.transport_identity and self.current_tls_identity())
@@ -622,12 +629,16 @@ class Handler(BaseHTTPRequestHandler):
             if not self.current_tls_identity():
                 self.reply(403, {"error": "TLS identity changed. Reconnect and authenticate again."}); return
             token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-            self.server.sessions[token] = {"csrf": csrf, "expires": now + 12 * 3600, "kind": "api" if native else "browser", "scopes": client["scopes"][:] if client else ["admin"], "client_id": client["client_id"] if client else None, "transport": self.transport, "tls_identity": self.transport_identity}
+            if not native:
+                # Browser admin sessions last a few days and survive restarts (admin_sessions.py).
+                csrf = self.server.sessions.browser(token, self.transport, self.transport_identity)["csrf"]
+            else:
+                self.server.sessions[token] = {"csrf": csrf, "expires": now + 12 * 3600, "kind": "api" if native else "browser", "scopes": client["scopes"][:] if client else ["admin"], "client_id": client["client_id"] if client else None, "transport": self.transport, "tls_identity": self.transport_identity}
         if native:
             self.reply(200, {"access_token": token, "token_type": "Bearer", "expires_in": 43200,
                              **({'scopes': client['scopes'][:]} if client else {'api_version': '1'})})
             return
-        self.reply(200, {"csrf": csrf}, cookie=self.cookie(token, 43200))
+        self.reply(200, {"csrf": csrf}, cookie=self.cookie(token, SESSION_LIFETIME))
 
     def revoke_client(self, ident, expected):
         if not isinstance(ident, str) or not re.fullmatch(r'client-[a-f0-9]{24}', ident):

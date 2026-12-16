@@ -1,4 +1,4 @@
-import {clickUserControl} from "./browser-helpers.mjs";
+import {clickUserControl,showRoute} from "./browser-helpers.mjs";
 /** Two-step Wi-Fi addition and notification destinations against the actual demo API. */
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -24,7 +24,7 @@ try{
  const context=await browser.newContext({viewport:{width:375,height:960}}),page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  const check=async(name,fn)=>{await fn();results.push(name);console.log('PASS',name);};
  const login=async tab=>{await tab.locator('#login-password').fill('12345678');await tab.locator('#login-form button').click();await tab.locator('#dashboard').waitFor({state:'visible'});};
- await page.goto(origin);await login(page);await page.locator('#nav-configuration').click();await page.locator('#tab-telescopes').click();
+ await page.goto(origin);await login(page);await showRoute(page,'bridge/advanced/saved');
  let observed;
  await check('first step scans recognized Wi-Fi types, excludes unrelated networks and leaves profiles untouched',async()=>{
   const response=page.waitForResponse(r=>r.url().endsWith('/api/discovery'));await page.locator('#add-scope').click();observed=await(await response).json();
@@ -47,7 +47,7 @@ try{
  });
  await check('notification route after login opens durable prefill; defaults and an edited draft survive polling',async()=>{
   const fresh=await browser.newContext({viewport:{width:375,height:960}}),tab=await fresh.newPage();tab.setDefaultTimeout(10000);tab.on('pageerror',e=>errors.push(e.message));
-  await tab.goto(origin+'/#configuration/telescopes?add='+dwarf.observation_id);assert.equal(await tab.locator('#editor').isVisible(),false);await login(tab);await tab.locator('#editor').waitFor({state:'visible'});
+  await tab.goto(origin+'/#configuration/telescopes?add='+dwarf.observation_id);assert.equal(await tab.locator('#editor').isVisible(),false);await login(tab);await tab.locator('#editor').waitFor({state:'visible'});assert.equal(await tab.evaluate(()=>location.hash),'#telescopes?add='+dwarf.observation_id);
   assert.equal(await tab.locator('#profile-kind').inputValue(),'dwarf');assert.equal(await tab.locator('#target-ip').inputValue(),'192.168.88.1');assert.equal(await tab.locator('#network-password').inputValue(),'DWARF_12345678');assert.equal(await tab.locator('#factory-password-help').isVisible(),true);
   await tab.locator('#network-password').fill('changed-owner-password');await tab.waitForTimeout(5500);assert.equal(await tab.locator('#network-password').inputValue(),'changed-owner-password');
   await tab.locator('#close-editor').click();await tab.reload();await tab.locator('#editor').waitFor({state:'visible'});assert.equal(await tab.locator('#network-password').inputValue(),'DWARF_12345678');
@@ -59,6 +59,7 @@ try{
   assert.equal(await page.locator('#editor-title').innerText(),'Edit instrument');assert.equal(await page.evaluate(()=>state.config.telescopes.length),2);await page.locator('#close-editor').click();
  });
  await check('scan failure is visible at the first-step top; a late result cannot replace a manual draft',async()=>{
+  await showRoute(page,'bridge/advanced/saved');
   await page.evaluate(()=>{wifiSnapshot=null;wifiSnapshotAt=0;});
   await page.route('**/api/discovery',route=>route.fulfill({status:409,json:{error:'Busy',code:'NETWORK_BUSY'}}));
   await page.locator('#add-scope').click();await page.waitForFunction(()=>document.getElementById('discovery-status').textContent.includes('running'));

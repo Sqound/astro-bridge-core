@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import {createServer} from 'node:net';
+import {showRoute,useCardMenu} from './browser-helpers.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE?pathToFileURL(process.env.PLAYWRIGHT_MODULE).href:'playwright');
 const folder=await mkdtemp(resolve(tmpdir(),'astro-session-cards-')),output=resolve(root,process.env.UI_ARTIFACTS||'artifacts/session-cards');await mkdir(output,{recursive:true});
@@ -28,7 +29,7 @@ try{
  const page=await browser.newPage({viewport:{width:375,height:960}});
  // The dialog's close event is a queued task: wait for it before reading where focus went.
  const focusReturns=selector=>page.waitForFunction(selector=>document.querySelector(selector)===document.activeElement,selector,{timeout:5000});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
- await page.goto(origin);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});
+ await page.goto(origin);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});await page.locator('#nav-telescopes').click();
  await page.locator('#instrument-vespera-demo .session-values dd').first().waitFor();
  assert.ok((await page.locator('#instrument-vespera-demo .session-block').innerText()).includes('Stacking · M 27'));
  assert.equal(await page.locator('#instrument-vespera-demo .session-open.primary').count(),1);assert.equal(await page.locator('#instrument-vespera-demo .connection-action.secondary').count(),1);assert.equal(await page.locator('#instrument-vespera-demo .primary').count(),1);
@@ -53,8 +54,11 @@ try{
   data.card_data['vespera-demo'].history_partial=true;data.card_data['vespera-demo'].tonight=[];
   if(mode==='paused')data.adapter_status['vespera-demo']=[{adapter_id:'vespera_status_v1',adapter_state:'yielded',retry_after:600,unavailable_reason:null}];
  }await route.fulfill({response,json:data});});
- await page.evaluate(()=>refresh());assert.ok(await page.locator('#instrument-vespera-demo .session-values .stale').count()>0);assert.ok((await page.locator('#instrument-vespera-demo .session-block').innerText()).includes('Last reading'));assert.ok((await page.locator('#instrument-vespera-demo .session-block').innerText()).includes('earlier targets or readings may be omitted.'));
- mode='paused';await page.evaluate(()=>refresh());assert.ok((await page.locator('#instrument-vespera-demo .session-headline').innerText()).includes('Paused'));
+ // The list stays still while a press ends (400 ms), then catches up with the stale readings.
+ await page.evaluate(()=>refresh());await page.waitForFunction(()=>!listBusy()&&document.querySelectorAll('#instrument-vespera-demo .session-values .stale').length>0);
+ // Fresh or stale, a reading says how old it is in one way (bench remark, 10/12/2026).
+ assert.ok((await page.locator('#instrument-vespera-demo .session-block').innerText()).includes('updated 2 min ago'));assert.ok((await page.locator('#instrument-vespera-demo .session-block').innerText()).includes('earlier targets or readings may be omitted.'));
+ mode='paused';await page.evaluate(()=>refresh());await page.waitForFunction(()=>!listBusy()&&/Paused/.test(document.querySelector('#instrument-vespera-demo .session-headline')?.innerText||''));assert.ok((await page.locator('#instrument-vespera-demo .session-headline').innerText()).includes('Paused'));
  await page.screenshot({path:resolve(output,'paused-375.png'),fullPage:true});await page.unroute('**/api/telemetry');
  results.push('Stale readings keep their values and last-reading time; yielded adapter says Paused');
  await request('POST','/telescopes',{id:'seestar-demo',name:'Seestar S50',kind:'seestar',ssid:'Seestar-DEMO',target_ip:'192.168.4.1',open:true});
@@ -62,27 +66,29 @@ try{
  let keyState='absent';
  await page.route('**/api/maker-keys',async route=>{const response=await route.fetch(),data=await response.json();data.keys[0].state=keyState;await route.fulfill({response,json:data});});
  await page.route('**/api/status',async route=>{const response=await route.fetch(),data=await response.json();for(const p of data.config.telescopes)if(p.id!=='vespera-demo'){p.enabled=true;const row=data.telescopes.find(r=>r.id===p.id);if(row)row.connected=true;}await route.fulfill({response,json:data});});
- await page.route('**/api/telemetry',async route=>{const response=await route.fetch(),data=await response.json();if(keyState==='verified')data.card_data['seestar-demo']=structuredClone(snapshot.card_data['vespera-demo']);await route.fulfill({response,json:data});});
- await page.evaluate(()=>{makerChipRefresh=0;return refresh();});await wait(async()=>await page.locator('#session-key-seestar-demo').count());
- assert.ok((await page.locator('#instrument-seestar-demo').innerText()).includes('Position only. Stacking data needs the Seestar key.'));
- assert.ok((await page.locator('#instrument-dwarf-demo').innerText()).includes('Link only. A DWARF accepts one app at a time.'));
- await page.locator('#session-key-seestar-demo').click();await page.locator('#maker-key-section').waitFor({state:'visible'});await page.locator('#close-editor').click();
- for(const [state,text] of [['unverified','Key not yet confirmed'],['refused','The Seestar refused this key'],['verified','Stacking · M 27']]){keyState=state;await page.evaluate(()=>{makerChipRefresh=0;return refresh();});await page.waitForTimeout(100);await page.evaluate(()=>refresh());assert.ok((await page.locator('#instrument-seestar-demo').innerText()).includes(text));}
+ await page.route('**/api/telemetry',async route=>{const response=await route.fetch(),data=await response.json();if(keyState==='verified')data.card_data['seestar-demo']=structuredClone(snapshot.card_data['vespera-demo']);const sample=Object.values(snapshot.card_data['vespera-demo'].readings)[0];data.card_data['dwarf-demo']={readings:{'link.ping_ms':{...structuredClone(sample),value:12}},recent:[],tonight:[]};await route.fulfill({response,json:data});});
+ await page.evaluate(()=>{makerChipRefresh=0;return refresh();});await wait(async()=>await page.locator('#card-seestar-demo-key').count());
+ assert.ok((await page.locator('#instrument-seestar-demo').innerText()).includes('Position only. Stacking data needs experimental mode.'));
+ // A refresh already under way when the routes were installed may still carry the earlier data.
+ await page.waitForFunction(()=>(document.getElementById('instrument-dwarf-demo')?.innerText||'').includes('Link only. A DWARF accepts one app at a time.'),undefined,{timeout:12000});
+ await page.locator('#card-seestar-demo-key').click();await page.locator('#maker-key-section').waitFor({state:'visible'});await page.locator('#close-editor').click();
+ for(const [state,text] of [['unverified','Experimental mode not yet confirmed'],['refused','The Seestar refused experimental mode'],['verified','Stacking · M 27']]){keyState=state;await page.evaluate(()=>{makerChipRefresh=0;return refresh();});await page.waitForFunction(text=>(document.getElementById('instrument-seestar-demo')?.innerText||'').includes(text),text,{timeout:12000});}
  results.push('Synthetic Seestar absent/pending/refused/verified key states and DWARF link-only limitation; key action opens profile');
  for(const locale of ['en','fr','ja','de','es','it','pt-BR','zh-Hans','zh-Hant','ru']){await page.evaluate(tag=>BridgeI18n.setLocale(tag),locale);for(const width of [320,375]){await page.setViewportSize({width,height:960});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,locale+' '+width);if(width===320&&['de','ru'].includes(locale))await page.locator('#instrument-vespera-demo').screenshot({path:resolve(output,`cards-${locale}-320.png`),animations:'disabled'});}}
  await page.evaluate(()=>BridgeI18n.setLocale('en'));await page.screenshot({path:resolve(output,'live-320.png'),fullPage:true});
  await page.setViewportSize({width:1280,height:960});await page.locator('#instrument-vespera-demo').screenshot({path:resolve(output,'live-1280.png'),animations:'disabled'});
  await page.unroute('**/api/status');await page.unroute('**/api/telemetry');await page.unroute('**/api/maker-keys');
- await page.locator('#nav-configuration').click();await page.locator('#tab-telescopes').click();await page.locator('#profile-vespera-demo-edit').click();await page.locator('#session-adapter-vespera_status_v1').waitFor();
+ await useCardMenu(page,'vespera-demo','edit');await page.locator('#session-adapter-vespera_status_v1').waitFor();
  await page.locator('#session-adapter-vespera_status_v1').uncheck();await page.waitForFunction(()=>document.querySelector('#session-settings-feedback').textContent==='Session data settings saved.');assert.ok(!(await request('GET','/telemetry')).profiles['vespera-demo'].adapters.includes('vespera_status_v1'));
  await page.locator('#close-editor').click();
  await request('PATCH','/telemetry/settings',{profiles:{'vespera-demo':{adapters:[],alpaca_interval_seconds:37}}});
- await page.locator('#profile-vespera-demo-edit').click();await page.locator('#link-session-enable').waitFor({state:'visible'});
+ await useCardMenu(page,'vespera-demo','edit');await page.locator('#link-session-enable').waitFor({state:'visible'});
  assert.ok((await page.locator('#link-session-state').innerText()).includes('off in your saved settings'));
  assert.deepEqual((await request('GET','/telemetry')).profiles['vespera-demo'],{adapters:[],alpaca_interval_seconds:37});
  await page.locator('#link-session-enable').click();await page.waitForFunction(()=>document.querySelector('#session-settings-feedback').textContent==='Session data settings saved.');
  assert.deepEqual((await request('GET','/telemetry')).profiles['vespera-demo'],{adapters:['link_v1'],alpaca_interval_seconds:37});
  results.push('Ten locales at320px; generic status switch persists opt-out; legacy link-off stays off until explicit enable, preserving cadence');
- await page.locator('#close-editor').click();await request('POST','/telescopes/vespera-demo/disconnect',{});await page.locator('#nav-telescopes').click();await page.evaluate(()=>refresh());await page.locator('.recent-nights').first().waitFor();assert.ok((await page.locator('.recent-nights').first().innerText()).includes('Latest session per night'));
+ await page.locator('#close-editor').click();await request('POST','/telescopes/vespera-demo/disconnect',{});await page.locator('#nav-telescopes').click();await page.evaluate(()=>refresh());// The Singularity route note is also a .night row: wait for the one that summarizes the night.
+ await page.locator('#instrument-vespera-demo .night',{hasText:'Night data'}).waitFor({timeout:12000});assert.equal(await page.locator('#session-history-vespera-demo').count(),1);
  assert.deepEqual(errors,[]);await writeFile(resolve(output,'results.json'),JSON.stringify({results,errors,simulation:true},null,2));for(const result of results)console.log('PASS',result);
 }finally{if(browser)await browser.close();server.kill('SIGTERM');await Promise.race([once(server,'exit'),new Promise(r=>setTimeout(r,5000))]);if(server.exitCode===null)server.kill('SIGKILL');await rm(folder,{recursive:true,force:true});}

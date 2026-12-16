@@ -1,13 +1,15 @@
-"""Owner-key authenticated, bounded Seestar event listener. No control commands."""
+"""Owner-key authenticated, bounded Seestar event listener with reviewed
+read-only diagnostics once a minute. No control commands."""
 from collections import deque
 import hmac
 import secrets
 import json
+import re
 import socket
 import threading
 
 from ...config import profiles, network_intent, role_for
-from ...maker_keys.verify import Handshake, KEEPALIVE_METHODS, send
+from ...maker_keys.verify import Handshake, KEEPALIVE_METHODS, send, send_read, read_line
 from ..engineio import Budget, PeerClosed
 from ..settings import selected_adapters
 from .vespera_status import number, STATES, BACKOFF, YIELD_SECONDS
@@ -20,6 +22,44 @@ EVENTS = frozenset(('PiStatus', 'Stack', 'Exposure', 'AutoGoto', 'AutoFocus'))
 COUNT_NAMES = ('PiStatus','Stack','Exposure','AutoGoto','AutoFocus','unknown')
 # Synthetic receipt assumptions, configurable at construction pending hardware review.
 OPERATION_CADENCE = 20
+# Read-only diagnostics (bench of 10/12/2026): first read a few seconds after
+# the authentication, then one round per cadence. Answers are matched by id.
+READINGS = (('get_control_value', {'name': 'Temperature'}), ('get_setting', None),
+            ('get_disk_volume', None), ('get_focuser_position', None), ('get_camera_state', None))
+READ_CADENCE = 60
+READ_FIRST = 5
+READ_ID = 1000
+# The Seestar closes a client that sends nothing for about 30 s (bench of
+# 10/12/2026: a new connection every 30 s, then a yield). Between two
+# rounds, one small read keeps the link alive, as the maker's app and
+# OmnAstro do with their own polling (every 5 s).
+READ_HEARTBEAT = 10
+HEARTBEAT_READ = ('get_focuser_position', None)
+HEARTBEAT_ID = READ_ID + 100
+# Only `idle` is proven; other states pass if they are short lowercase words.
+CAMERA_STATE = re.compile(r'[a-z][a-z_]{0,31}')
+
+
+def normalize_reading(method, result):
+    """Named members of one diagnostic answer; everything else dies here
+    (`get_setting` also carries the device's password and place)."""
+    values = {}
+    if method == 'get_control_value' and isinstance(result, dict) and result.get('name') == 'Temperature':
+        if number(result.get('value'), -50, 100): values['camera.temperature_c'] = result['value']
+        # 0 while the wide-angle camera is off: not a temperature.
+        wide = result.get('value_wide')
+        if number(wide, -50, 100) and wide != 0: values['camera.wide_temperature_c'] = wide
+    elif method == 'get_setting' and isinstance(result, dict):
+        if type(result.get('heater_enable')) is bool: values['heater.state'] = 'on' if result['heater_enable'] else 'off'
+    elif method == 'get_disk_volume' and isinstance(result, dict):
+        for field, metric in (('freeMB', 'storage.free_mb'), ('totalMB', 'storage.total_mb')):
+            if type(result.get(field)) is int and number(result[field], 0, 2**40): values[metric] = result[field]
+        if values.get('storage.free_mb', 0) > values.get('storage.total_mb', 2**40): values.clear()
+    elif method == 'get_focuser_position':
+        if type(result) is int and number(result, 0, 100000): values['focuser.position_steps'] = result
+    elif method == 'get_camera_state' and isinstance(result, dict):
+        if isinstance(result.get('state'), str) and CAMERA_STATE.fullmatch(result['state']): values['camera.state'] = result['state']
+    return values
 
 
 def normalize(event):
@@ -52,31 +92,50 @@ def normalize(event):
 
 
 class Client(Handshake):
-    def __init__(self, *args, budget, clock, keepalive=None, keepalive_seconds=30, **kwargs):
+    def __init__(self, *args, budget, clock, keepalive=None, keepalive_seconds=30, read_seconds=READ_CADENCE, **kwargs):
         if keepalive is not None and keepalive not in KEEPALIVE_METHODS: raise ValueError('Seestar keepalive refused')
         if type(keepalive_seconds) not in (int,float) or not 10 <= keepalive_seconds <= 120: raise ValueError('Invalid keepalive cadence')
+        if read_seconds is not None and (type(read_seconds) not in (int,float) or not 30 <= read_seconds <= 600): raise ValueError('Invalid read cadence')
         super().__init__(*args, **kwargs)
         self.budget, self.clock = budget, clock
         self.keepalive, self.keepalive_seconds = keepalive, keepalive_seconds
+        self.read_seconds = read_seconds
+        self.readings_answered = 0
+        self.encrypted = False
         self.established = False
         self.peer_closed = False
         self.unknown_events = 0  # Count occurrences, never retain unknown names.
 
-    def listen(self, pem, receive, current, authenticated=lambda: None, counted=lambda name: None):
-        def listener(stream, pending):
+    def listen(self, pem, receive, current, authenticated=lambda: None, counted=lambda name: None, read=lambda values: None):
+        def listener(stream, pending, session=None):
             self.established = True
+            self.encrypted = session is not None
             authenticated()
             stream.settimeout(.5)
             renewal = self.clock()+60
             heartbeat = self.clock()+self.keepalive_seconds
+            reading = self.clock()+READ_FIRST
+            beat = reading+READ_HEARTBEAT
+            asked = {}
             try:
                 while current():
                     now = self.clock()
                     if now >= renewal:
                         self.transport.allow([(self.target,4700)]); renewal = now+60
                     if self.keepalive is not None and now >= heartbeat:
-                        send(stream,4,self.keepalive,None,keepalive=True)
+                        send(stream,4,self.keepalive,None,keepalive=True,session=session)
                         heartbeat = now+self.keepalive_seconds
+                    if self.read_seconds is not None and now >= reading:
+                        # Unanswered reads of the previous round are forgotten.
+                        asked.clear()
+                        for offset,(method,params) in enumerate(READINGS):
+                            send_read(stream,READ_ID+offset,method,params,session); asked[READ_ID+offset] = method
+                        reading = now+self.read_seconds
+                        beat = now+READ_HEARTBEAT
+                    elif self.read_seconds is not None and now >= beat:
+                        method,params = HEARTBEAT_READ
+                        send_read(stream,HEARTBEAT_ID,method,params,session); asked[HEARTBEAT_ID] = method
+                        beat = now+READ_HEARTBEAT
                     if b'\n' not in pending:
                         if len(pending) >= MAX_LINE: raise ValueError('Seestar event too large')
                         try: chunk = stream.recv(min(4096, MAX_LINE-len(pending)))
@@ -86,10 +145,19 @@ class Client(Handshake):
                         continue
                     at = pending.index(10)
                     line = pending[:at]; del pending[:at+1]
-                    try: event = json.loads(line)
+                    try: event = read_line(line, session)
                     finally: line[:] = b'\0'*len(line)
                     if not isinstance(event,dict):
                         event = None; continue
+                    if 'Event' not in event and type(event.get('id')) is int and event['id'] in asked:
+                        method = asked.pop(event['id'])
+                        values = normalize_reading(method,event.get('result')) if event.get('code',0) == 0 else {}
+                        event = None
+                        if values:
+                            self.readings_answered = min(2**53,self.readings_answered+1)
+                            read(values)
+                        values = None
+                        continue
                     name = event.get('Event')
                     if not isinstance(name,str):
                         event = name = None; continue
@@ -134,6 +202,7 @@ class Observer:
         self.budget = Budget(owner.clock)
         self.previous = {}
         self.sampled = None
+        self.read_sampled = None
         self.operations = {}
         self.goto_failed = False
         self.unknown_events = 0
@@ -215,6 +284,22 @@ class Observer:
             self.previous.update(values)
             if due: self.sampled = received
 
+    def read(self, values):
+        """Diagnostic values: sampled into an open session when they change or
+        every 30 s, and kept as the profile's current readings."""
+        received = self.owner.clock()
+        with self.c.lock:
+            p = self.selected()
+            if p is None: return
+            sessions = self.c.telemetry_sessions
+            due = self.read_sampled is None or received-self.read_sampled >= 30
+            for metric,value in values.items():
+                if metric not in self.previous or value != self.previous[metric] or due:
+                    sessions.observe(p['id'],metric,value)
+            sessions.readings.receive(p['id'], ADAPTER, values, self.owner.read_cadence, received)
+            self.previous.update(values)
+            if due: self.read_sampled = received
+
     def failed(self, peer=False):
         with self.c.lock:
             if self.selected() is None: return
@@ -258,7 +343,8 @@ class Observer:
                     if not record: raise OSError()
                     permission = manager.observer_access(record,p,row['client_ip']); factory = permission.socket
                 client = self.owner.client_factory(row['client_ip'],row['interface'],p['target_ip'],factory=factory,permission=permission,
-                    budget=self.budget,clock=self.owner.clock,keepalive=self.owner.keepalive,keepalive_seconds=self.owner.keepalive_seconds)
+                    budget=self.budget,clock=self.owner.clock,keepalive=self.owner.keepalive,keepalive_seconds=self.owner.keepalive_seconds,
+                    read_seconds=self.owner.read_cadence)
                 self.client = client
                 pem = self.c.maker_keys.store.read('seestar')
                 if pem is None: return
@@ -267,7 +353,7 @@ class Observer:
             def authenticated():
                 pem[:] = b"\0"*len(pem)
                 self.authenticated()
-            verdict = client.listen(pem,self.receive,self.current,authenticated,self.count)
+            verdict = client.listen(pem,self.receive,self.current,authenticated,self.count,self.read)
             with self.c.lock:
                 if verdict == 'refused' and self.selected() is not None:
                     self.c.maker_keys.store.verdict('seestar','refused')
@@ -310,8 +396,10 @@ class Observer:
 
 
 class SeestarCollector:
-    def __init__(self, controller, *, client_factory=Client, operation_cadence=OPERATION_CADENCE, keepalive=None, keepalive_seconds=30):
+    def __init__(self, controller, *, client_factory=Client, operation_cadence=OPERATION_CADENCE, keepalive=None, keepalive_seconds=30, read_cadence=READ_CADENCE):
         if type(operation_cadence) not in (int,float) or not 1 <= operation_cadence <= 120: raise ValueError('Invalid operation cadence')
+        if type(read_cadence) not in (int,float) or not 30 <= read_cadence <= 120: raise ValueError('Invalid read cadence')
+        self.read_cadence = read_cadence
         if keepalive is not None and keepalive not in KEEPALIVE_METHODS: raise ValueError('Seestar keepalive refused')
         if type(keepalive_seconds) not in (int,float) or not 10 <= keepalive_seconds <= 120: raise ValueError('Invalid keepalive cadence')
         self.c = controller

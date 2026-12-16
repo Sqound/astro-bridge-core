@@ -33,6 +33,8 @@ function cameraState(row){
  if(only24&&row.sensor&&row.sensor.width*row.sensor.height*(row.sensor.bits>8?2:1)>3*1024*1024)return "Heavy images";
  return row.alpaca?"Ready":"Detected";
 }
+// Before a driver opens the camera (INDI owns it, or detection only), the row name is the driver id: show the maker name.
+function cameraName(row){const maker=(cameraDrivers?.drivers||[]).find(item=>item.id===row.driver);return maker&&(row.name===row.driver||/^[a-z0-9_]+$/.test(row.name))?maker.name:row.name;}
 function cameraEndpoint(row){return row.alpaca?`http://${location.hostname}:${row.alpaca.port}`:null;}
 function cameraOwner(owner){return [t("Alpaca ClientID {id}",{id:owner.client_id}),owner.dhcp_name,owner.address].filter(Boolean).join(" · ");}
 function renderCameras(){
@@ -40,36 +42,39 @@ function renderCameras(){
  if(!cameraPending)$("camera-demo-plugged").checked=cameraRows.some(row=>row.id==="demo-camera");$("camera-demo-plugged").disabled=cameraPending;
  if(cameraSettings&&!cameraDirty){$("camera-serve").checked=cameraSettings.serve;$("camera-discover").checked=cameraSettings.discover;$("camera-indi").checked=!!cameraSettings.indi;}
  for(const id of ["camera-serve","camera-discover","camera-indi"])$(id).disabled=cameraPending;
- $("camera-save").disabled=cameraPending||!cameraSettings;$("camera-reload").disabled=cameraPending;
+ $("camera-serve-spin").hidden=!cameraPending;
+ $("camera-watching").hidden=!cameraSettings?.serve;
  renderCameraDrivers();
  const signature=JSON.stringify([cameraRows,BridgeI18n.locale,state?.devices,cameraSettings?.serve,(cameraDrivers?.drivers||[]).map(item=>item.id)]);
  if(signature===cameraSignature)return;cameraSignature=signature;
  const active=document.activeElement?.id,cards=[],rows=[];
  for(const row of cameraRows){
-  const label=cameraState(row),card=node("article",undefined,"card camera-card");card.dataset.cameraState=label;card.dataset.cameraId=row.id;
-  const heading=node("div",undefined,"card-heading");heading.append(node("h2",row.name),node("span",t(label),"badge"));card.append(heading);
-  const sensor=row.sensor;card.append(node("p",t("Camera")+" · "+row.driver+(sensor?` · ${sensor.width} × ${sensor.height} · ${sensor.bits} ${t("bit")}`:""),"small"));
+  const label=cameraState(row),card=node("article",undefined,"card device-card camera-card");card.id="camera-card-"+row.id;card.dataset.cameraState=label;card.dataset.cameraId=row.id;
+  const sensor=row.sensor,maker=(cameraDrivers?.drivers||[]).find(item=>item.id===row.driver),title=cameraName(row);cardHead(card,"camera",title,t("Camera")+" · "+row.driver+(sensor?` · ${sensor.width} × ${sensor.height} · ${sensor.bits} ${t("bit")}`:""),[linkTag("usb")]);
+  card.append(statusLine(label==="Ready"||row.indi?.state==="ready"?"ok":["Detecting camera","Detected"].includes(label)&&cameraSettings?.serve?"busy":["In use"].includes(label)?"ok":["Detected","Profile needed"].includes(label)?"off":"warn",t(row.indi?.state==="ready"?"Ready":label)));
   const copy={"Detecting camera":"Detecting camera information. Please wait.","Profile needed":"Complete the camera profile before serving it.",Detected:cameraSettings?.serve?"Preparing the camera…":"Camera serving is off.",Ready:"Served to your apps · waiting for an app","Driver missing":"This bridge has no driver for this camera.","Camera unsupported":"This camera needs supported capture settings and owner calibration before it can be served.","Unstable power":"The camera disconnected repeatedly. Check its cable and use a powered USB hub.","Busy":"Another Alpaca client was refused. One app can use the camera at a time.","Heavy images":row.defaults?.bin===2?"Large images over 2.4 GHz. Binning 2 is the initial default; apps can choose supported settings.":"Large images over 2.4 GHz may transfer slowly. This camera keeps its supported binning."};
-  const maker=(cameraDrivers?.drivers||[]).find(item=>item.id===row.driver);
   if(maker){
    copy["Driver missing"]="Install the {name} driver in Camera drivers below, then reconnect the camera.";
    copy["Camera unsupported"]=row.driver==="zwo_asi"?"Connect a single ASI camera and check that the driver supports its capture format and sensor size.":"Connect only one {name} camera at a time. Some models cannot be served yet.";
   }
-  if(copy[label]&&row.indi?.state!=="ready")card.append(node("p",t(copy[label],{name:maker?.name||row.driver}),["Driver missing","Camera unsupported","Unstable power","Busy","Heavy images"].includes(label)?"notice":"small"));
+  copy["INDI unavailable"]="INDI does not answer on this bridge. Turn off “Also serve with INDI” to serve this camera with ASCOM Alpaca.";
+  if(copy[label]&&row.indi?.state!=="ready")card.append(node("p",t(copy[label],{name:maker?.name||row.driver}),["INDI unavailable","Driver missing","Camera unsupported","Unstable power","Busy","Heavy images"].includes(label)?"notice":"small"));
+  // Reduced resolution (1.3.0 API): the next image is binned, said with its reason.
+  if(row.resolution?.reduced){const line=node("p",t(row.resolution.reason==="radio_2_4ghz"?"Reduced resolution (bin {bin}): the bridge Wi-Fi is 2.4 GHz only. Your app can ask for full resolution.":"Reduced resolution (bin {bin}), set by your app.",{bin:row.resolution.bin}),"small");line.dataset.cameraResolution=row.resolution.reason||"";card.append(line);}
   if(row.verified_on_hardware===false){const unverified=node("p",t("Driver not verified on hardware. Tell us if it works."),"small");unverified.dataset.cameraUnverified="";card.append(unverified);}
   if(row.owner)card.append(node("p",t("Used by {owner}",{owner:cameraOwner(row.owner)})));
   if(row.refused)card.append(node("p",t("Refused: {client}",{client:cameraOwner(row.refused)}),"small"));
   if(row.owner&&row.current)card.append(node("p",t("{state} · {seconds} s · bin {bin}",{state:t(row.state),seconds:row.current.exposure_seconds,bin:row.current.bin}),"small"));
-  const endpoint=cameraEndpoint(row);if(endpoint){const line=node("p",undefined,"camera-address");line.append(node("span",t("For your apps")),node("code",endpoint+" · "+t("Alpaca camera {number}",{number:row.alpaca.device_number})));card.append(line);}
+  if(row.alpaca)card.append(addressBox(t("ASCOM Alpaca camera {number}",{number:row.alpaca.device_number}),location.hostname,row.alpaca.port,"camera-copy-"+row.id));
   const indiAddress=row.indi?.state==="ready"?t("INDI at {address}",{address:location.hostname+":"+row.indi.port}):null;
-  if(indiAddress)card.append(node("code",indiAddress));
-  const actions=node("div",undefined,"table-actions"),settings=node("a",t("Camera settings"));settings.id="camera-settings-"+row.id;settings.href="#configuration/cameras";actions.append(settings);
-  if(row.profile){const profile=node("button",t(row.profile.ready?"Edit profile":"Set up profile"),"text-button");profile.id="camera-profile-"+row.id;profile.type="button";profile.disabled=!!row.profile.probing;profile.addEventListener("click",()=>void openCameraProfile(row,profile.id));actions.append(profile);}
-  if(row.owner){const release=node("button",t("Let this app use it"),"text-button");release.id="camera-release-"+row.id;release.type="button";release.addEventListener("click",()=>openCameraRelease(row,release.id));actions.append(release);}
-  card.append(actions);cards.push(card);
-  const tr=node("tr");for(const value of [row.name,row.driver,indiAddress||(row.alpaca?t("Alpaca camera {number}",{number:row.alpaca.device_number}):t(label)),row.defaults?t("bin {bin} · gain {gain}",{bin:row.defaults.bin,gain:row.defaults.gain}):"—"])tr.append(node("td",value));rows.push(tr);
+  if(indiAddress)card.append(addressBox("INDI",location.hostname,row.indi.port,"camera-indi-copy-"+row.id));
+  const actions=node("div",undefined,"btns");
+  if(row.profile){const profile=node("button",t(row.profile.ready?"Edit profile":"Set up profile"),row.profile.ready?"ghost":"");profile.id="camera-profile-"+row.id;profile.type="button";profile.disabled=!!row.profile.probing;profile.addEventListener("click",()=>void openCameraProfile(row,profile.id));actions.append(profile);}
+  if(row.owner){const release=node("button",t("Let this app use it"),"secondary");release.id="camera-release-"+row.id;release.type="button";release.addEventListener("click",()=>openCameraRelease(row,release.id));actions.append(release);}
+  if(actions.children.length)card.append(actions);cards.push(card);
+  const tr=node("tr");for(const value of [title,row.driver,indiAddress||(row.alpaca?t("Alpaca camera {number}",{number:row.alpaca.device_number}):t(label)),row.defaults?t("bin {bin} · gain {gain}",{bin:row.defaults.bin,gain:row.defaults.gain}):"—"])tr.append(node("td",value));rows.push(tr);
  }
- $("camera-cards").replaceChildren(...cards);$("camera-table-body").replaceChildren(...rows);$("camera-empty").hidden=!!rows.length;
+ morphChildren($("camera-cards"),cards);if(state&&csrf)renderSpaces(state);$("camera-table-body").replaceChildren(...rows);$("camera-empty").hidden=!!rows.length;
  const endpoints=[...new Set(cameraRows.map(cameraEndpoint).filter(Boolean))];$("camera-alpaca-address").textContent=endpoints.join(" · ")||t("No camera endpoint on this connection.");
  if(cameraProfile){const row=cameraRows.find(row=>row.id===cameraProfile.id);if(!row||row.profile?.attachment_generation!==cameraProfile.generation){cameraProfile.stale=true;localMessage("camera-profile-feedback","Camera attachment changed. Reopen the profile to load current values.");$("camera-profile-save").disabled=true;}else if(!cameraProfile.stale&&cameraProfile.loaded){cameraProfile.probing=!!row.profile.probing;$("camera-profile-save").disabled=cameraProfile.probing||cameraPending;if(cameraProfile.probing)localMessage("camera-profile-feedback","Detecting camera information. Please wait.");else if(cameraProfile.wasProbing)localMessage("camera-profile-feedback","");cameraProfile.wasProbing=cameraProfile.probing;}}
  if(active?.startsWith("camera-release-")||active?.startsWith("camera-profile-"))$(active)?.focus({preventScroll:true});
@@ -157,7 +162,7 @@ function driverSetupText(row){
  return t(SETUP_TEXT[code]||"The driver placed by Astro Bridge Setup could not be installed.");
 }
 // Installation started from this page: the bridge downloads from the manufacturer, then installs.
-const INSTALL_TEXT={offline:"No Internet connection on the bridge. Connect it to a Wi-Fi network with Internet in Networks, then try again. You can also write the card again with Astro Bridge Setup and tick this driver.",
+const INSTALL_TEXT={offline:"No Internet connection on the bridge. Connect it to a Wi-Fi network with Internet in Bridge › Network, then try again. You can also write the card again with Astro Bridge Setup and tick this driver.",
  certificate:"The manufacturer's site could not be verified. The bridge's clock may be wrong: leave it connected to Internet for a few minutes, then try again.",
  redirect_refused:"The manufacturer's site did not give the expected file. Try again later.",download_failed:"The manufacturer's site did not give the expected file. Try again later.",
  download_interrupted:"The download stopped before the end. Try again.",
@@ -241,9 +246,9 @@ function setupCameras(){
  $("camera-driver-accept").addEventListener("click",()=>void acceptCameraDriver());
  $("camera-driver-reactivate-accept").addEventListener("click",()=>void acceptCameraDriver());
  $("camera-driver-dialog").addEventListener("close",()=>{const previous=cameraDriverOpener;cameraDriverOpener=null;if(previous)($(previous.opener)||$("camera-driver-"+previous.id))?.focus();});
- for(const id of ["camera-serve","camera-discover","camera-indi"])$(id).addEventListener("change",()=>{cameraDirty=true;});
- $("camera-form").addEventListener("submit",async event=>{event.preventDefault();if(await saveCameraAction("/settings","PATCH",{serve:$("camera-serve").checked,discover:$("camera-discover").checked,indi:$("camera-indi").checked},cameraRevision)){cameraDirty=false;renderCameras();localMessage("camera-feedback","Camera settings saved.");}});
- $("camera-reload").addEventListener("click",()=>{cameraDirty=false;void loadCameras();});
+ // Each switch applies as soon as it is touched.
+ for(const id of ["camera-serve","camera-discover","camera-indi"])$(id).addEventListener("change",()=>{if(cameraPending)return;cameraDirty=true;$("camera-form").requestSubmit();});
+ $("camera-form").addEventListener("submit",async event=>{event.preventDefault();localMessage("camera-feedback","");if(await saveCameraAction("/settings","PATCH",{serve:$("camera-serve").checked,discover:$("camera-discover").checked,indi:$("camera-indi").checked},cameraRevision)){cameraDirty=false;renderCameras();localMessage("camera-feedback","Camera settings saved.");}else{cameraDirty=false;renderCameras();}});
  $("camera-demo-plugged").addEventListener("change",()=>void saveCameraAction("/demo","POST",{plugged:$("camera-demo-plugged").checked},cameraRevision));
  $("camera-profile-form").addEventListener("submit",saveCameraProfile);
  $("camera-profile-cancel").addEventListener("click",()=>$("camera-profile-dialog").close());

@@ -11,7 +11,8 @@ stack.frames_accepted stack.frames_rejected exposure.seconds battery.percent
 battery.charging device.temperature_c env.temperature_c env.humidity_pct
 env.dew_point_c filter.name heater.state target.ra_hours target.dec_deg
 mount.tracking mount.slewing mount.at_park camera.state link.rssi_dbm
-link.bitrate_mbps link.ping_ms link.loss_pct'''.split())
+link.bitrate_mbps link.ping_ms link.loss_pct camera.temperature_c
+camera.wide_temperature_c storage.free_mb storage.total_mb focuser.position_steps'''.split())
 
 
 class Readings:

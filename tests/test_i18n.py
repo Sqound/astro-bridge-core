@@ -36,11 +36,13 @@ class CatalogSourceTests(unittest.TestCase):
             self.assertEqual(value,(ROOT/'wifi_bridge/static'/name).read_text(),name)
         self.assertLess(len(files['i18n.js'].encode()),400_000)
         en=json.loads((ROOT/'locales/en.json').read_text());fr=json.loads((ROOT/'locales/fr.json').read_text())
-        self.assertEqual(set(en),set(fr));self.assertGreater(len(en),600)
+        # A catalog may add plural variants key#one…; they never replace the base key.
+        base=lambda values:{re.sub(r'#(zero|one|two|few|many|other)$','',key) for key in values}
+        self.assertEqual(set(en),base(fr));self.assertTrue(set(en)<=set(fr));self.assertGreater(len(en),600)
         # Every shipped locale has its own complete catalog; no automatic fill.
         for tag,_,_ in module.LOCALES:
             values=json.loads((ROOT/'locales'/f'{tag}.json').read_text())
-            self.assertEqual(set(values),set(en),tag)
+            self.assertEqual(base(values),set(en),tag);self.assertTrue(set(en)<=set(values),tag)
 
     def test_adapter_that_carries_a_link_is_never_named_as_a_usb_connection(self):
         # "USB connection B" on a mount linked over Wi-Fi read as a mount plugged by USB.

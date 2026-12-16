@@ -33,7 +33,8 @@ try{
  await page.goto(origin);
  await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();
  await page.locator('#dashboard').waitFor({state:'visible'});
- await page.evaluate(()=>navigate('configuration','general'));
+ // Paired apps moved to Bridge › Advanced › Apps in the five-space interface.
+ await page.evaluate(()=>{location.hash='#bridge/advanced/apps';});
  await page.locator('#paired-apps-list').getByText('Synthetic observing app',{exact:true}).waitFor();
  const revoke=page.locator('#paired-apps-list button');
  assert.ok((await revoke.getAttribute('class')).includes('secondary'));

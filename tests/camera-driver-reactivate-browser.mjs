@@ -1,5 +1,6 @@
 /** Deactivate, then a way back: Reactivate for files still on the bridge, Install otherwise. Isolated demo, no download. */
 import assert from 'node:assert/strict';
+import {showRoute} from './browser-helpers.mjs';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {cp,mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
@@ -27,7 +28,7 @@ try{
  browser=await chromium.launch({headless:true,...process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}});
  const page=await browser.newPage({viewport:{width:1280,height:1000}});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`http://127.0.0.1:${port}`);await page.locator('#login-password').fill('12345678');await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});
- await page.locator('#nav-configuration').click();await page.locator('#tab-cameras').click();await page.waitForFunction(()=>cameraDrivers!==null);
+ await showRoute(page,'cameras');await page.waitForFunction(()=>cameraDrivers!==null);
  const row=id=>page.locator('#camera-driver-'+id),shot=(name,locator=page.locator('#camera-sdk'))=>locator.screenshot({path:resolve(output,name)});
  const install=async id=>{await page.locator('#camera-driver-install-'+id).click();await page.locator('#camera-driver-accept').click();await page.locator('#camera-driver-withdraw-'+id).waitFor({timeout:15000});};
  // Install two lines: Player One (synthetic build) and ZWO (real catalog build).

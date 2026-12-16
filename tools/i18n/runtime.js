@@ -23,7 +23,10 @@
   // Parse-time load keeps the first page in the chosen language without a flash of English.
   if(locale!=="en"&&document.readyState==="loading")document.write('<script src="'+catalogUrl(locale)+'"><\/script>');
   function t(key, values={}) {
-    const text = catalogs[locale]?.[key] ?? catalogs.en[key] ?? key;
+    // A catalog may add plural variants "key#one", "key#few"… chosen from a numeric {count}.
+    let variant;
+    if(typeof values.count==="number"&&catalogs[locale]){try{variant=catalogs[locale][key+"#"+new Intl.PluralRules(locale).select(values.count)];}catch(_){variant=undefined;}}
+    const text = variant ?? catalogs[locale]?.[key] ?? catalogs.en[key] ?? key;
     return text.replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g, (match,name) => Object.hasOwn(values,name) ? String(values[name]) : match);
   }
   function sourceKey(text) {
@@ -44,7 +47,7 @@
     const current=document.getElementById("locale-current");
     if(!current)return;
     current.textContent=selected.short;
-    document.getElementById("locale-select").value=locale;
+    const select=document.getElementById("locale-select");if(select)select.value=locale;
     document.getElementById("locale-fallback").hidden=selected.complete;
     document.querySelectorAll("button[data-locale]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.locale===locale)));
     document.dispatchEvent(new CustomEvent("bridge:localechange", {detail:{locale}}));
@@ -68,9 +71,9 @@
       button.addEventListener("click",()=>{setLocale(language.tag);menu.open=false;menu.querySelector("summary").focus();});
       options.append(button);
       const option=document.createElement("option");option.value=language.tag;option.lang=language.tag;
-      option.textContent=language.name+(language.complete?"":" · English");select.append(option);
+      option.textContent=language.name+(language.complete?"":" · English");select?.append(option);
     }
-    select.addEventListener("change",()=>setLocale(select.value));
+    select?.addEventListener("change",()=>setLocale(select.value));
     document.addEventListener("click",event=>{if(!menu.contains(event.target))menu.open=false;});
     menu.addEventListener("keydown",event=>{if(event.key==="Escape"){menu.open=false;menu.querySelector("summary").focus();}});
     window.addEventListener("storage",event=>{

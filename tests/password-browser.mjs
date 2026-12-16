@@ -1,5 +1,6 @@
 /** One bridge password in the web interface: banner, card, SSH line, change and sign-in again (demo server). */
 import assert from 'node:assert/strict';
+import {showRoute} from './browser-helpers.mjs';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp,mkdir,readFile,readdir,rm} from 'node:fs/promises';
@@ -19,15 +20,17 @@ try{
  browser=await chromium.launch({headless:true,...process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}});
  const page=await browser.newPage({viewport:{width:375,height:960}});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  const login=async password=>{await page.locator('#login-password').fill(password);await page.locator('#login-form button').click();await page.locator('#dashboard').waitFor({state:'visible'});};
- const general=async()=>{await page.locator('#nav-configuration').click();await page.locator('#tab-general').click();};
+ // The password card lives in the Bridge space; changing it opens its own dialog.
+ const general=async()=>{await showRoute(page,'bridge');await page.locator('#password-title').waitFor();};
+ const openDialog=async()=>{if(!await page.locator('#password-dialog').evaluate(d=>d.open))await page.locator('#password-open').click();await page.locator('#credentials-form').waitFor({state:'visible'});};
  await page.goto(`http://127.0.0.1:${port}`);await login('12345678');await general();
- assert.equal(await page.locator('#default-warning').innerText(),'The default password 12345678 is still in use. Choose your own below.');
+ assert.equal(await page.locator('#default-warning').innerText(),'The default password 12345678 is public. Change it before regular use.');
  assert.equal(await page.locator('#credential-target').count(),0);
  assert.equal(await page.locator('#ssh-state').innerText(),'SSH: closed while the default password is in use.');
  assert.equal(await page.locator('label[for=current-password]').innerText(),'Current password');
- for(const locale of ['fr','en']){await page.evaluate(l=>BridgeI18n.setLocale(l),locale);await page.locator('#credentials-form').screenshot({path:resolve(output,`default-${locale}-375.png`)});}
+ await openDialog();for(const locale of ['fr','en']){await page.evaluate(l=>BridgeI18n.setLocale(l),locale);await page.locator('#credentials-form').screenshot({path:resolve(output,`default-${locale}-375.png`)});}
  results.push('Default password: banner names it once, single card without account choice, SSH closed line');
- const change=async(current,password)=>{await page.locator('#current-password').fill(current);await page.locator('#new-password').fill(password);await page.locator('#confirm-password').fill(password);await page.locator('#credentials-form button').click();};
+ const change=async(current,password)=>{await openDialog();await page.locator('#current-password').fill(current);await page.locator('#new-password').fill(password);await page.locator('#confirm-password').fill(password);await page.locator('#credentials-form button[type=submit]').click();};
  await change('12345678','accentué-pass');await page.waitForFunction(()=>document.getElementById('credentials-message').textContent.startsWith('The password must have 8 to 63 characters'));
  await change('12345678',NEW);await page.locator('#login').waitFor({state:'visible'});
  assert.ok((await page.locator('body').innerText()).includes('Password changed. Join the hotspot again with the new password, then sign in.'));
@@ -35,7 +38,7 @@ try{
  await login(NEW);await general();
  assert.equal(await page.locator('#default-warning').isVisible(),false);
  assert.equal(await page.locator('#ssh-state').innerText(),'SSH: open, account root, with this password.');
- for(const locale of ['fr','en']){await page.evaluate(l=>BridgeI18n.setLocale(l),locale);await page.locator('#credentials-form').screenshot({path:resolve(output,`changed-${locale}-375.png`)});}
+ await openDialog();for(const locale of ['fr','en']){await page.evaluate(l=>BridgeI18n.setLocale(l),locale);await page.locator('#credentials-form').screenshot({path:resolve(output,`changed-${locale}-375.png`)});}
  // Nothing on disk holds the new password in clear (the demo state folder).
  const walk=async dir=>(await Promise.all((await readdir(dir,{withFileTypes:true})).map(e=>e.isDirectory()?walk(join(dir,e.name)):[join(dir,e.name)]))).flat();
  for(const file of await walk(folder))assert.ok(!(await readFile(file)).includes(Buffer.from(NEW)),file);

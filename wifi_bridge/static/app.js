@@ -49,7 +49,7 @@ function privateReset(preserveEvents=false,preserveLogin=false){
   wizardEpoch++;$("discovery-results").replaceChildren();$("discovery-status").textContent="";
   discoveryEpoch++;discoveryChoices=[];ensureView=null;ensurePolling=false;$("ensure-notice").hidden=true;$("scan-results").replaceChildren();
   nearbySignature="";$("nearby-list").replaceChildren();$("nearby-telescopes").hidden=true;
-  $("simple-connections").replaceChildren();$("connections-list").replaceChildren();$("connection-choices").replaceChildren();
+  resetSpaces();$("connections-list").replaceChildren();$("connection-choices").replaceChildren();
   instrumentSignature="";endpointInventory=null;connectionChoice=null;profileInfoOpener=null;
   BridgeSecure.reset();BridgePush.reset();if(preserveEvents)BridgeEvents.suspend();else BridgeEvents.reset();csrf="";state=null;editing=null;requestedMove=null;updateState=null;preferencesDirty=false;
   pendingRadios.clear();routeDisclosure.clear();clearTimeout(feedbackTimer);
@@ -67,7 +67,7 @@ function privateReset(preserveEvents=false,preserveLogin=false){
 }
 function unverified(reason,clear=false){
   discoveryEpoch++;statusEpoch++;accessReady=false;$("dashboard").inert=true;
-  if(clear){privateReset(reason!=="changed");$("login").hidden=false;$("login-form").inert=reason==="offline";}
+  if(clear){privateReset(reason!=="changed");loginVisible(true);$("login-form").inert=reason==="offline";}
   else {BridgeEvents.suspend();BridgeSecure.suspend();BridgePush.suspend();}
   BridgePWA.connection(reason);
 }
@@ -78,46 +78,61 @@ async function validateConnection(){
   if(statusRefresh)await statusRefresh;
   return refresh();
 }
-const mainTabs = ["telescopes", "networks", "configuration"];
-const configurationTabs = ["general", "pwa", "plugins", "telescopes", "radios", "sessions", "cameras"];
+const mainTabs = ["home", "telescopes", "mounts", "cameras", "bridge"];
+const advancedPages = ["adapters","hotspot","hotspot-lan","switching","protection","saved","interfaces","apps","storage","devices","device-name","secure"];
+// Hashes written before the five spaces (notifications, bookmarks, the service
+// worker) still open the page that now holds the same settings.
+const legacyRoutes = {networks:"bridge", "configuration/general":"bridge", "configuration/pwa":"bridge/app", "configuration/plugins":"bridge/advanced/devices",
+  "configuration/telescopes":"bridge/advanced/saved", "configuration/radios":"bridge/advanced/adapters", "configuration/sessions":"bridge/advanced/storage",
+  "configuration/cameras":"cameras", configuration:"bridge"};
 const routeScroll = new Map();
-let lastConfiguration = "general";
 let notificationFocusedHash="";
 let currentRoute = "", hotspotPending = false, modePending=false, modeDirty=false, updatePreferencePending = false;
-function navigate(destination, section=lastConfiguration) {
-  const hash = "#" + destination + (destination === "configuration" ? "/" + section : "");
+function navigate(destination) {
+  const hash = "#" + destination;
   if(location.hash === hash) applyNavigation(); else location.hash = hash;
 }
+function profileSpace(id){
+  const profile=state?.config.telescopes.find(p=>p.id===id);
+  return profile&&pluginById(profile.kind)?.category==="mount"?"mounts":"telescopes";
+}
 function applyNavigation(event) {
-  const raw=location.hash.slice(1).split("?"),parts=raw[0].split("/");
+  const raw=location.hash.slice(1).split("?");
   const query=new URLSearchParams(raw[1]||"");
+  let path=raw[0];
   let target="";
   if([...query.keys()].length===1){
-    const profile=query.get("profile"),section=query.get("section");
-    if(parts[0]==="telescopes"&&/^[a-z0-9][a-z0-9-]{0,31}$/.test(profile||""))target="?profile="+profile;
-    else if(parts[0]==="networks"&&["hotspot","connection-mode"].includes(section))target="?section="+section;
-    else if(parts[0]==="configuration"&&parts[1]==="general"&&section==="updates")target="?section=updates";
-    else if(parts[0]==="configuration"&&parts[1]==="telescopes"&&/^[a-f0-9]{32}$/.test(query.get("add")||""))target="?add="+query.get("add");
+    const profile=query.get("profile"),section=query.get("section"),add=query.get("add")||"";
+    if(["telescopes","mounts"].includes(path)&&/^[a-z0-9][a-z0-9-]{0,31}$/.test(profile||"")){path=profileSpace(profile);target="?profile="+profile;}
+    else if(path==="networks"&&section==="hotspot")path="bridge/advanced/hotspot";
+    else if(path==="networks"&&section==="connection-mode"){path="bridge";target="?section=connection-mode";}
+    else if(path==="configuration/general"&&section==="updates"){path="bridge";target="?section=updates";}
+    else if(["configuration/telescopes","telescopes"].includes(path)&&/^[a-f0-9]{32}$/.test(add)){path="telescopes";target="?add="+add;}
   }
-  const destination = parts[0]==="session"&&/^[a-z0-9-]{1,64}$/.test(parts[1]||"") ? "session" : [...mainTabs,"activity"].includes(parts[0]) ? parts[0] : "telescopes";
-  const section = configurationTabs.includes(parts[1]) ? parts[1] : "general";
-  const next = destination + (destination === "configuration" ? "/" + section : destination === "session" ? "/"+parts[1] : "");
-  if(destination === "configuration")lastConfiguration=section;
+  path=legacyRoutes[path]||path;
+  const parts=path.split("/");
+  let destination="home",sub="";
+  if(parts[0]==="session"&&/^[a-z0-9-]{1,64}$/.test(parts[1]||""))destination="session";
+  else if(parts[0]==="bridge"&&parts[1]==="app"){destination="advanced";sub="app";}
+  else if(parts[0]==="bridge"&&parts[1]==="advanced"&&advancedPages.includes(parts[2])){destination="advanced";sub=parts[2];}
+  else if(parts[0]==="bridge"&&parts[1]==="advanced"){destination="bridge";sub="advanced";}
+  else if([...mainTabs,"activity"].includes(parts[0]))destination=parts[0];
+  const next = destination==="session" ? "session/"+parts[1] : destination==="advanced" ? (sub==="app"?"bridge/app":"bridge/advanced/"+sub) : destination + (sub ? "/" + sub : "");
   if(currentRoute && currentRoute !== next) routeScroll.set(currentRoute, window.scrollY);
+  const space=destination==="advanced"?"bridge":destination;
   for(const name of mainTabs) {
-    const selected = name === destination, button = $("nav-" + name);
-    button.setAttribute("aria-selected", String(selected)); button.tabIndex = selected || (["activity","session"].includes(destination) && name === mainTabs[0]) ? 0 : -1;
-    $("view-" + name).hidden = !selected;
+    const selected = name === space, button = $("nav-" + name);
+    button.setAttribute("aria-selected", String(selected)); button.tabIndex = selected || (!mainTabs.includes(space) && name === mainTabs[0]) ? 0 : -1;
+    $("view-" + name).hidden = name!==destination;
   }
+  $("view-bridge").dataset.sub=sub;
+  $("view-advanced").hidden = destination !== "advanced";
+  for(const page of [...advancedPages,"app"])$("adv-"+page).hidden = page!==sub||destination!=="advanced";
   $("view-session").hidden = destination !== "session";
   $("view-activity").hidden = destination !== "activity";
   if(destination === "activity" && currentRoute && currentRoute !== "activity")$("activity-back").href="#"+currentRoute;
+  if(destination === "session" && currentRoute && !currentRoute.startsWith("session/"))$("session-back").href="#"+currentRoute;
   BridgeEvents.closePopover();BridgeEvents.setPage(destination === "activity");
-  for(const name of configurationTabs) {
-    const selected = name === section, button = $("tab-" + name);
-    button.setAttribute("aria-selected", String(selected)); button.tabIndex = selected ? 0 : -1;
-    $("panel-" + name).hidden = !selected;
-  }
   if(location.hash !== "#" + next+target) history.replaceState(null, "", "#" + next+target);
   if(notificationFocusedHash!==location.hash||event?.type==="hashchange")notificationFocusedHash="";
   if(currentRoute !== next) requestAnimationFrame(() => window.scrollTo(0, routeScroll.get(next) || 0));
@@ -130,27 +145,24 @@ function focusNotificationTarget(){
   const [page,search]=location.hash.slice(1).split("?"),params=new URLSearchParams(search||"");
   const profile=params.get("profile"),section=params.get("section");
   const observation=params.get("add");
-  if(page==="configuration/telescopes"&&/^[a-f0-9]{32}$/.test(observation||"")){
+  if(page==="telescopes"&&/^[a-f0-9]{32}$/.test(observation||"")){
     if(notificationFocusedHash!==location.hash){notificationFocusedHash=location.hash;openDetectedTelescope(observation);}return;
   }
   let element=null;
-  if(page==="telescopes"&&/^[a-z0-9][a-z0-9-]{0,31}$/.test(profile||"")&&state.config.telescopes.some(p=>p.id===profile)){
-    element=[...document.querySelectorAll("#simple-connections [data-profile-id]")].find(e=>e.dataset.profileId===profile);
-  }else if(page==="networks")element=section==="hotspot"?$("simple-ap-url").closest("section"):section==="connection-mode"?$("connection-mode-form"):null;
-  else if(page==="configuration/general"&&section==="updates")element=$("update-heading");
+  if(["telescopes","mounts"].includes(page)&&/^[a-z0-9][a-z0-9-]{0,31}$/.test(profile||"")&&state.config.telescopes.some(p=>p.id===profile)){
+    element=$("instrument-"+profile);
+  }else if(page==="bridge/advanced/hotspot")element=$("simple-ap-url").closest("section");
+  else if(page==="bridge"&&section==="connection-mode")element=$("connection-mode-form");
+  else if(page==="bridge"&&section==="updates")element=$("update-heading");
   if(!element||notificationFocusedHash===location.hash)return;
   const destination=location.hash;notificationFocusedHash=destination;element.setAttribute("tabindex","-1");
   requestAnimationFrame(()=>{if(state&&accessReady&&location.hash===destination&&element.isConnected){element.scrollIntoView({block:"center",behavior:"auto"});element.focus({preventScroll:true});}});
 }
-function selectConfiguration(tab, focus=false) {
-  navigate("configuration", tab);
-  if(focus) $("tab-" + tab).focus();
-}
 function tabKeyboard(event, names, name, select, prefix) {
-  if(!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  if(!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
   event.preventDefault();
   const index = event.key === "Home" ? 0 : event.key === "End" ? names.length - 1 :
-    (names.indexOf(name) + (event.key === "ArrowRight" ? 1 : -1) + names.length) % names.length;
+    (names.indexOf(name) + (["ArrowRight","ArrowDown"].includes(event.key) ? 1 : -1) + names.length) % names.length;
   select(names[index]); $(prefix + names[index]).focus();
 }
 // Header preferences remain available before sign-in and do not replace page content.
@@ -222,7 +234,7 @@ function renderNearby(s){
     const row=node("article",undefined,"nearby-telescope"),name=node("div");name.append(node("h3",candidate.ssid),node("p",instrumentKind(candidate.kind),"small"));
     const button=node("button",t("Add instrument"));button.type="button";button.id="nearby-add-"+candidate.observation_id;
     button.addEventListener("click",()=>{
-      const target="#configuration/telescopes?add="+candidate.observation_id;
+      const target="#telescopes?add="+candidate.observation_id;
       if(location.hash===target){notificationFocusedHash="";applyNavigation();}else location.hash=target;
     });row.append(name,button);return row;
   }));
@@ -230,53 +242,17 @@ function renderNearby(s){
 }
 
 function renderSimple(s){
-  const profiles=s.config.telescopes,live=new Map(s.telescopes.map(p=>[p.id,p]));
   renderNearby(s);
   renderSimpleNetwork(s);
   renderConnectionMode(s);
-  const connected=s.telescopes.filter(p=>p.connected).length;
-  $("simple-summary").textContent=connected?t("Connected instruments: {count}",{count:connected}):t("No instrument connected");
-  $("simple-summary").className="badge"+(connected?" online":"");
-  $("simple-empty").hidden=!!profiles.length;$("simple-help").hidden=!profiles.length;$("simple-connections").hidden=!profiles.length;
-  const notice=!s.config.home.ssid?t("No private network is configured. You can use instruments through the hotspot, or add private-network access in Networks & hotspot."):s.last_error?t("A connection needs attention. Check profiles and network settings."):"";
+  const notice=s.last_error?t("A connection needs attention. Check profiles and network settings."):"";
   $("simple-notice").textContent=notice;$("simple-notice").hidden=!notice;
-  const focused=$("simple-connections").contains(document.activeElement)?document.activeElement.id:null;
-  const focusedProfile=focused?document.activeElement.closest("[data-profile-id]")?.dataset.profileId:null;
-  const groups=connectionGroups(s);
-  const telescopeGroups=[...groups].filter(([,group])=>!group.reserved);
-  const occupied=telescopeGroups.filter(([mac,group])=>profiles.some(p=>(p.enabled&&p.mac===mac)||(live.get(p.id)?.connected&&live.get(p.id)?.interface===group.device?.name))).length;
-  $("occupied-count").textContent=occupied+" / "+telescopeGroups.length;
-  $("saved-count").textContent=profiles.length;
-  $("home-count").textContent=s.home_ip?t("Connected"):t("Unavailable");
-  $("initial-network-link").hidden=!!s.config.home.ssid;
-  renderConnectionsStrip(s,groups);
-  const selected=profiles.filter(p=>p.enabled||live.get(p.id)?.connected);
-  const switching=$("auto-switch-card"),container=$("simple-connections");
-  const switchingFocus=switching.contains(document.activeElement)?document.activeElement:null;
-  if(connected){if(container.nextElementSibling!==switching)container.after(switching);}
-  else if(switching.nextElementSibling!==$("simple-notice"))$("simple-notice").before(switching);
-  if(switchingFocus&&document.activeElement!==switchingFocus)switchingFocus.focus({preventScroll:true});
-  const signature=JSON.stringify([BridgeI18n.locale,profiles,s.telescopes,s.devices,s.management,endpointInventory,cardTelemetry,makerSessionKeyState,[...pendingRadios],profiles.map(p=>connectionGuard(p,s))]);
-  if(signature!==instrumentSignature){
-    instrumentSignature=signature;
-    const cards=selected.map(p=>renderInstrumentCard(p,live.get(p.id)||{},s,groups));
-    const saved=profiles.filter(p=>!selected.includes(p));
-    if(saved.length){
-      const card=node("section",undefined,"card simple-card saved-instruments");card.append(node("h3",t("Saved, not connected")));
-      for(const p of saved){
-        const row=node("div",undefined,"saved-instrument");row.dataset.profileId=p.id;
-        const text=node("div");text.append(node("strong",p.name),node("span",instrumentKind(p.kind),"small"));
-        const button=node("button",t("Connect"),"secondary connection-action");button.type="button";button.id="simple-connect-0-"+p.id;
-        button.setAttribute("aria-label",t("Connect {name}",{name:p.name}));
-        button.disabled=!s.management?.paths?.length||!telescopeGroups.some(([mac,g])=>g.available&&!pendingRadios.has(mac));
-        button.addEventListener("click",()=>openConnectionChoice(p,button));row.append(text,button);card.append(row,renderRecentNights(p));
-      }
-      cards.push(card);
-    }
-    container.replaceChildren(...cards);
-  }
+  renderConnectionsStrip(s,connectionGroups(s));
+  // Reading ages change on every poll: they are refreshed in place, not by a
+  // rebuild, and nothing is rebuilt while a press is under way in a list.
+  renderSpaces(s);
+  refreshReadingAges();
   renderOtherInterfaces(s);
-  if(focused)($(focused)||$("simple-connect-0-"+focusedProfile)||$("instrument-"+focusedProfile)?.querySelector(".connection-action"))?.focus({preventScroll:true});
 }
 
 function wiredHomePath(s){return s.management?.paths?.find(path=>path.role==="home"&&path.kind==="ethernet");}
@@ -291,44 +267,48 @@ function renderConnectionsStrip(s,groups){
   if(wiredHomePath(s))rows.unshift(node("span",t("Ethernet")+" → "+t("Private network"),"connection-role in-use"));
   $("connections-list").replaceChildren(...rows);
 }
-function renderInstrumentCard(profile,live,s,groups){
-  const group=(live.connected?[...groups.values()].find(g=>g.device?.name===live.interface):null)||groups.get(profile.mac)||{available:false,number:0},mac=profile.mac;
-  const card=node("section",undefined,"card simple-card instrument-card");card.dataset.profileId=profile.id;card.dataset.connection=String(group.number);card.id="instrument-"+profile.id;
-  const heading=node("div",undefined,"simple-card-heading"),identity=node("div",undefined,"instrument-identity"),icon=node("span",undefined,"symbol");icon.setAttribute("aria-hidden","true");icon.append(document.querySelector("#nav-telescopes .nav-icon").cloneNode(true));
-  const text=node("div"),title=node("h3",profile.name),connection=connectionLabel(group);
-  title.id="instrument-"+profile.id+"-title";card.setAttribute("aria-labelledby",title.id);
-  text.append(title,node("p",instrumentKind(profile.kind)+" · "+connection+" · "+t("Target: {ip}",{ip:live.target_ip||profile.target_ip||"—"}),"small"));identity.append(icon,text);
-  const badge=node("span",t(live.retry_blocked?"Check Wi-Fi password":live.connected?live.service?.state==="not_answering"?"No answer":"Connected":"Connecting"),"badge"+(live.connected?" online":""));
-  const info=node("button","i","info-button");info.type="button";info.id="instrument-"+profile.id+"-info";info.setAttribute("aria-label",t("More information")+" · "+profile.name);info.setAttribute("aria-haspopup","dialog");info.setAttribute("aria-controls","profile-info");
-  info.addEventListener("click",()=>{profileInfoOpener=info.id;profileInfoId=profile.id;profileInfoSignature="";renderProfileInfo();$("profile-info").showModal();});heading.append(identity,badge,info);card.append(heading);
-  const paths=instrumentPaths(profile.id),primary=paths.find(path=>path.host===location.hostname&&!path.requires_client_route)||paths.find(path=>!path.requires_client_route)||paths[0];
-  if(paths.length){
-    const addresses=node("div",undefined,"instrument-endpoints");addresses.append(node("span",t("For your apps"),"small"));
-    const list=node("div",undefined,"endpoint-list");
-    for(const [index,path]of [primary].entries()){
-      const row=node("div",undefined,"instrument-endpoint"),address=path.host+":"+path.port;
-      row.append(node("span",t(path.path==="hotspot"?"Hotspot":"Private network")+" · "+path.transport.toUpperCase(),"small"),node("code",address));
-      const copy=node("button",t("Copy"),"text-button endpoint-copy");copy.type="button";copy.id="endpoint-copy-"+profile.id+"-"+index;copy.setAttribute("aria-label",t("Copy address {address}",{address}));
-      copy.addEventListener("click",()=>copyEndpoint(address,copy));row.append(copy);
-      if(path.requires_client_route)row.append(node("span",t("Requires a route from your app’s network."),"small endpoint-route"));list.append(row);
-    }
-    addresses.append(list);card.append(addresses);
-  }else card.append(node("p",t(endpointInventory?"No confirmed app endpoint.":"App addresses are unavailable. They update automatically."),"small endpoint-unavailable"));
-  const message=live.connected&&live.service?.state==="not_answering"?t("Wi-Fi connected · not answering"):live.retry_blocked||!group.available||!live.connected||!live.relay_ready?simpleStatus(profile,live,s,group.available):live.service?.state==="ready"?t("Instrument service answers."):live.service?.state==="not_probed"?t("Instrument service is not checked for this family."):t("Instrument service has not been verified.");
-  const detail=node("p",message,"small instrument-service");detail.id="simple-status-"+group.number+"-"+profile.id;card.append(detail);
-  if(live.connected&&!live.relay_ready&&live.service?.state==="not_answering")card.append(node("p",simpleStatus(profile,live,s,group.available),"small"));
-  const hasSession=live.connected&&!live.retry_blocked&&!!cardTelemetry?.card_data?.[profile.id]?.recent?.[0];
-  card.append(renderSessionBlock(profile,hasSession));
-  const guard=connectionGuard(profile,s);
-  if(!["unknown","off","eligible"].includes(guard.state)){
-    const summary=node("p",undefined,"connection-guard");summary.dataset.guardState=guard.state;
-    if(guard.activity!==t("Activity not verified"))summary.append(node("span",guard.activity,"guard-activity"));summary.append(node("span",guard.label,"guard-status"));card.append(summary);
+// A rebuilt card keeps the nodes that did not change, so a button under the
+// pointer or the keyboard survives a poll (bench remark, 10/12/2026).
+function morphChildren(container,next){
+  const old=new Map([...container.children].filter(node=>node.id).map(node=>[node.id,node]));
+  const result=next.map(node=>{
+    const prior=node.id&&old.get(node.id);
+    if(!prior||prior.tagName!==node.tagName)return node;
+    if(prior.outerHTML!==node.outerHTML)morphInto(prior,node);
+    return prior;
+  });
+  const current=[...container.children];
+  if(current.length!==result.length||current.some((node,index)=>node!==result[index]))container.replaceChildren(...result);
+}
+function morphInto(prior,node){
+  for(const attribute of [...prior.attributes])if(!node.hasAttribute(attribute.name))prior.removeAttribute(attribute.name);
+  for(const attribute of [...node.attributes])if(prior.getAttribute(attribute.name)!==attribute.value)prior.setAttribute(attribute.name,attribute.value);
+  const fresh=[...node.childNodes],kept=[...prior.childNodes];
+  if(fresh.length!==kept.length||fresh.some((child,index)=>child.nodeType!==kept[index].nodeType||child.nodeName!==kept[index].nodeName)){prior.replaceChildren(...fresh);return;}
+  fresh.forEach((child,index)=>{
+    const before=kept[index];
+    if(child.nodeType!==1){if(before.nodeValue!==child.nodeValue)before.nodeValue=child.nodeValue;return;}
+    if(before.outerHTML!==child.outerHTML)before.replaceWith(child);
+  });
+}
+let instrumentPress=false,instrumentPressTimer;
+function stableTelemetry(snapshot){
+  return snapshot?JSON.stringify(snapshot,(key,value)=>["age_seconds","connected_seconds","last_connection_seconds","retry_after","event_counts_minute"].includes(key)?undefined:value):null;
+}
+function refreshReadingAges(){
+  for(const small of document.querySelectorAll(".device-list [data-reading-age]")){
+    const reading=cardTelemetry?.card_data?.[small.dataset.profileId]?.readings?.[small.dataset.readingAge];
+    if(reading)small.textContent=readingAge(reading);
   }
-  const actions=node("div",undefined,"actions instrument-actions"),button=node("button",t(live.retry_blocked?"Edit password":"Disconnect"),(hasSession?"secondary":"primary")+" connection-action");button.type="button";button.id="simple-connect-"+group.number+"-"+profile.id;
-  button.disabled=pendingRadios.has(mac);button.setAttribute("aria-label",live.retry_blocked?t("Edit Wi-Fi password for {name}",{name:profile.name}):t("Disconnect {name} · {connection}",{name:profile.name,connection}));button.setAttribute("aria-describedby",detail.id);
-  button.addEventListener("click",()=>{if(live.retry_blocked){openEditor(profile);$("network-password").focus();}else scopeAction(profile.id,"disconnect",button);});actions.append(button);
-  if(live.retry_blocked){const disconnect=node("button",t("Disconnect"),"text-button");disconnect.type="button";disconnect.id="simple-disconnect-"+group.number+"-"+profile.id;disconnect.disabled=pendingRadios.has(mac);disconnect.addEventListener("click",()=>scopeAction(profile.id,"disconnect",disconnect));actions.append(disconnect);}
-  const move=node("button",t("Move to another connection"),"text-button");move.type="button";move.id="instrument-"+profile.id+"-move";move.disabled=pendingRadios.has(mac)||![...groups].some(([destination,g])=>destination!==mac&&g.available&&!g.reserved&&!pendingRadios.has(destination))||!s.management?.paths?.length;move.addEventListener("click",()=>openConnectionChoice(profile,move));actions.append(move);card.append(actions);return card;
+}
+// A Seestar without a confirmed key says so wherever the profile is listed.
+// The key comes from the internet through the bridge: no link to the Seestar is needed.
+function seestarKeyLine(p,place){
+  if(p.kind!=="seestar"||makerSessionKeyState==="verified")return null;
+  const line=node("p",t(makerSessionKeyState==="unverified"?"Key not yet confirmed":makerSessionKeyState==="refused"?"The Seestar refused this key":"Position only. Stacking data needs the Seestar key."),"small seestar-key");
+  const key=node("button",t("Get the key"),"text-button");key.type="button";key.id=place+"-"+p.id+"-key";key.setAttribute("aria-label",t("Get the key")+" · "+p.name);
+  key.addEventListener("click",()=>{openEditor(p);$("maker-key-section").scrollIntoView({block:"center"});$("maker-key-fetch").focus();});
+  line.append(" ",key);return line;
 }
 function instrumentPaths(id){return (endpointInventory?.endpoints?.find(row=>row.profile_id===id)?.paths||[]).filter(path=>path.ready);}
 
@@ -348,10 +328,10 @@ async function copyEndpoint(address,button){
   $("simple-feedback").textContent=t(copied?"Address copied.":"Could not copy. Select the address to copy it.");$("simple-feedback").hidden=false;
 }
 
-function openConnectionChoice(profile,opener){
+function openConnectionChoice(profile,opener,direct=true){
   if(!state||!accessReady)return;
   const destinations=[...connectionGroups(state)].filter(([,g])=>g.available&&!g.reserved);
-  if(!profile.enabled&&!state.telescopes.some(p=>p.id===profile.id&&p.connected)&&destinations.length===1){requestConnection(profile,destinations[0][0],opener);return;}
+  if(direct&&!profile.enabled&&!state.telescopes.some(p=>p.id===profile.id&&p.connected)&&destinations.length===1){requestConnection(profile,destinations[0][0],opener);return;}
   connectionChoice={id:profile.id,opener:opener.id};renderConnectionChoice();$("connection-choice").showModal();
 }
 function renderConnectionChoice(){
@@ -359,8 +339,8 @@ function renderConnectionChoice(){
   $("connection-choice-name").textContent=profile.name;
   const moving=profile.enabled||state.telescopes.some(p=>p.id===profile.id&&p.connected);
   $("connection-choices").replaceChildren(...[...connectionGroups(state)].filter(([mac,g])=>!g.reserved&&(!moving||mac!==profile.mac)).map(([mac,g])=>{
-    const row=node("div",undefined,"connection-choice-row"),occupant=state.config.telescopes.find(p=>p.enabled&&p.mac===mac),label=node("div");label.append(node("strong",connectionLabel(g)),node("p",!g.available?t("Connection unavailable"):occupant?t("Connected to {name}",{name:occupant.name}):t("Available"),"small"));
-    const button=node("button",t(moving?"Move here":"Connect"),"tertiary");button.type="button";button.id="choice-connect-"+g.number+"-"+profile.id;button.disabled=!g.available||pendingRadios.has(mac)||pendingRadios.has(profile.mac)||!state.management?.paths?.length;
+    const row=node("div",undefined,"connection-choice-row"),occupant=state.config.telescopes.find(p=>p.enabled&&p.mac===mac),label=node("div");label.append(node("strong",occupant?occupant.name:t("Free Wi-Fi slot")),node("p",!g.available?t("Connection unavailable"):(occupant?t("In use"):t("Available"))+" · "+connectionLabel(g),"small"));
+    const button=node("button",moving?t("Move here"):occupant?t("Replace {name}",{name:occupant.name}):t("Connect"),occupant&&!moving?"secondary":"");button.type="button";button.id="choice-connect-"+g.number+"-"+profile.id;button.disabled=!g.available||pendingRadios.has(mac)||pendingRadios.has(profile.mac)||!state.management?.paths?.length;
     button.addEventListener("click",()=>{const opener=$(connectionChoice.opener),current=state.config.telescopes.find(p=>p.id===profile.id);$("connection-choice").close();if(opener&&current)requestConnection(current,mac,opener);});row.append(label,button);return row;
   }));
 }
@@ -480,7 +460,7 @@ function renderConnectionMode(s){
   $("optional-hotspot").hidden=selected!=="private";
   $("hotspot-mode-help").textContent=t(selected==="private"?"Instruments have priority. The emergency hotspot starts automatically when the private network is unavailable.":"The hotspot stays enabled in this mode. Connect your phone to it to use your instruments.");
   $("hotspot-private-lan").disabled=modePending||selected!=="hotspot_shared";
-  $("connection-mode").disabled=modePending;$("connection-mode-save").disabled=modePending;
+  $("connection-mode").disabled=modePending;
   const messages={HOTSPOT_UNAVAILABLE:"Sharing is waiting for the hotspot.",UPLINK_UNAVAILABLE:"Sharing is waiting for the private Wi-Fi connection.",DNS_UNAVAILABLE:"Sharing is waiting for a valid DNS server.",SUBNET_CONFLICT:"Sharing is unavailable because network addresses overlap."};
   $("connection-mode-status").textContent=mode!=="hotspot_shared"?"":access.available?t("Internet sharing is ready. Internet access still depends on your private network."):t(messages[access.reason]||"Internet sharing is not available yet. Instrument access is preserved.");
 }
@@ -503,6 +483,10 @@ async function api(path,data,signal){
   if(!response.ok){if(response.status===401&&path!=="/api/login")showLogin();const error=new Error(body.error||"Action failed.");error.code=body.code;error.conflicts=body.conflicting_profile_ids;throw error;}
   return body;
 }
+// The password field exists for the browser only while the sign-in card is
+// shown: a hidden, filled field let browsers offer to save the password on
+// every page (bench remark, 10/12/2026).
+function loginVisible(visible){$("login").hidden=!visible;$("login-password").disabled=!visible;}
 function showLogin(force=false){
   const preserveLogin=!force&&!state&&!csrf&&$("dashboard").hidden;
   // Every 401 invalidates stale work, but repeated logged-out polls are not
@@ -510,7 +494,7 @@ function showLogin(force=false){
   // can already have typed input; still reset its old opaque event cursor.
   statusEpoch++;accessReady=false;statusFailures=0;
   if(force||!loggedOut||state||csrf)privateReset(false,preserveLogin);
-  loggedOut=true;$("login").hidden=false;$("login-form").inert=false;
+  loggedOut=true;loginVisible(true);$("login-form").inert=false;
   BridgePWA.connection("login");
 }
 function radioName(mac){const d=state.devices.find(d=>d.mac===mac);return d?adapterLabel(d):t("Missing adapter · {mac}",{mac});}
@@ -536,6 +520,9 @@ function renderProfileInfo(){
   if(signature===profileInfoSignature)return;profileInfoSignature=signature;
   $("profile-info-name").textContent=profile.name;
   const paragraphs=[node("p",guard.activity,"small"),node("p",guard.label,"small")];
+  // The instrument service check moved off the card into this detail (PLANCHE A2).
+  if(live.connected&&live.relay_ready&&live.service?.state!=="not_answering")paragraphs.push(node("p",live.service?.state==="ready"?t("Instrument service answers."):live.service?.state==="not_probed"?t("Instrument service is not checked for this family."):t("Instrument service has not been verified."),"small instrument-service"));
+  paragraphs.push(node("p",t("Target: {ip}",{ip:live.target_ip||profile.target_ip||"—"}),"small"));
   if(endpoints.length){
     paragraphs.push(node("h3",t("For your apps")));
     for(const path of endpoints){const row=node("p",t(path.path==="hotspot"?"Hotspot":"Private network")+" · "+path.transport.toUpperCase()+" · ","small");row.append(node("code",path.host+":"+path.port));if(path.requires_client_route)row.append(node("span"," · "+t("Requires a route from your app’s network.")));paragraphs.push(row);}
@@ -618,7 +605,7 @@ function render(s){
   }
   if(s.ui_revision!==BridgePWA.revision){BridgePWA.checkRevision(s.ui_revision||"unknown");return;}
   loggedOut=false;accessReady=true;statusFailures=0;$("dashboard").inert=false;$("login-form").inert=false;BridgePWA.connection("");
-  state=s;csrf=s.csrf;syncSessionPage();$("login").hidden=true;$("dashboard").hidden=false;$("logout").hidden=false;$("demo").hidden=!s.demo;renderBridgeClock(s.bridge_clock);
+  state=s;csrf=s.csrf;syncSessionPage();loginVisible(false);$("dashboard").hidden=false;$("logout").hidden=false;$("demo").hidden=!s.demo;renderBridgeClock(s.bridge_clock);
   void loadCameras();renderAdapterNotice(s);renderManagement(s);renderSimple(s);renderProtection(s);renderAutomation(s);ensureView=s.connection_operation||null;renderEnsure();
   if(!autoPreferencePending)$("auto-connect").checked=!!s.config.auto_connect;$("auto-connect").disabled=autoPreferencePending||ensureView?.state==="running";BridgeEvents.start(s.event_context);BridgeSecure.start(s.event_context);BridgePush.start();if(!updateState)refreshUpdates();focusNotificationTarget();
   $("local-url").textContent=s.url;$("local-url").href=s.url;
@@ -651,6 +638,7 @@ function render(s){
       address.append(details);
     }
     if(live.seestar_proxy)address.append(node("p",t("Search for the telescope in the Seestar app."),"small"));
+    {const key=seestarKeyLine(p,"profile");if(key)address.append(key);}
     if(live.dwarf_proxy)for(const path of paths)address.append(node("p",t(path.role==="ap"?"Hotspot":"Private network")+" · "+t("Connect by IP in DWARFLAB: {ip}",{ip:path.host}),"small"));
     const spec=pluginById(p.kind),flag=p.kind==="vespera"?"legacy_ports":p.kind+"_proxy";
     if(spec?.relay&&live[flag]&&!["vespera","dwarf","seestar"].includes(p.kind))for(const path of paths)address.append(node("p",t("App address: {ip} · {transport} {ports}",{ip:path.host,transport:spec.relay.transport.toUpperCase(),ports:spec.relay.ports.join(", ")}),"small"));
@@ -697,7 +685,7 @@ function declaredState(row){
   return parts.join(" · ");
 }
 function renderSerial(s){
-  const cameras=(typeof cameraRows!=="undefined"?cameraRows:[]).map(row=>({id:row.instrument_id||row.id,name:row.name,kind:"camera",link_type:"usb",state:row.alpaca||row.indi?.state==="ready"?"online":"offline",client_connected:null,endpoint:null}));
+  const cameras=(typeof cameraRows!=="undefined"?cameraRows:[]).map(row=>({id:row.instrument_id||row.id,name:cameraName(row),kind:"camera",link_type:"usb",state:row.alpaca||row.indi?.state==="ready"?"online":"offline",client_connected:null,endpoint:null}));
   const rows=(s.declared_devices||[]).concat(cameras).map(row=>{
     const item=node("div",undefined,"radio-row"),label=node("div");
     const family=row.link_type==="serial_usb"?t("NexStar hand control"):row.kind==="camera"?t("Camera"):instrumentKind(row.family);
@@ -710,17 +698,6 @@ function renderSerial(s){
     if(row.detail?.identity_mismatch)label.append(node("small",t("A different model answers on this adapter than the one declared.")));
     item.id="declared-"+row.id;item.append(label);return item;});
   $("declared-list").replaceChildren(...rows);$("declared-empty").hidden=rows.length>0;
-  const found=(s.serial_detected||[]).map(d=>{
-    const item=node("div",undefined,"radio-row"),label=node("div");
-    label.append(node("strong",[d.manufacturer,d.product].filter(Boolean).join(" ")||t("Serial adapter")),node("small",t("Serial (USB)")+(d.serial_number?" · "+t("Adapter serial number {serial}",{serial:d.serial_number}):"")));
-    label.append(node("span",d.identification==="identified"?t("NexStar hand control {model}, version {version}",{model:d.identity.model_name||"",version:d.identity.hand_control_version||"?"}):t(d.identification==="not_identified"?"No answer from a NexStar hand control":"Hand control not read yet"),"badge"+(d.identification==="identified"?" online":"")));
-    if(d.stable_kind==="by-path")label.append(node("small",t("Identified by its USB socket: always plug it into the same socket.")));
-    if(!d.can_add)label.append(node("small",t("Cannot be added: no stable link was found.")));
-    const group=node("div",undefined,"table-actions");
-    const add=node("button",t("Add as mount…"),"secondary");add.type="button";add.id="detected-add-"+d.node.split("/").pop();add.disabled=!d.can_add;add.addEventListener("click",()=>openSerial(null,d));group.append(add);
-    if(d.identification!=="identified"){const read=node("button",t("Identify"),"text-button");read.type="button";read.addEventListener("click",async()=>{read.disabled=true;try{await serialRequest("POST","/serial-devices/identify",{device:d.stable_path});await refresh();}catch(e){error(t(e.message));}finally{read.disabled=false;}});group.append(read);}
-    item.append(label,group);return item;});
-  $("detected-list").replaceChildren(...found);$("detected-devices").hidden=!found.length;
   const mounts=(s.serial_mounts||[]).map(m=>{
     const item=node("div",undefined,"radio-row"),label=node("div"),group=node("div",undefined,"table-actions");
     label.append(node("strong",m.name),node("small",t("Serial (USB)")+" · TCP "+m.tcp_port+" · "+m.baud+" "+m.format),node("span",t(m.adapter_present===false?"Adapter missing":m.client?"Client connected":"Ready"),"badge"+(m.adapter_present!==false?" online":"")));
@@ -921,7 +898,7 @@ async function save(data, savePreferences=false, keepEditor=false){
   const changedHome=data.home.ssid!==state.config.home.ssid||data.home.mac!==state.config.home.mac;
   const result=await api("/api/config",data);if(!keepEditor)$("editor").close();if(savePreferences)preferencesDirty=$("hostname").value!==data.hostname||$("country").value!==data.country;
   if(changedName||changedHome){$("apply-notice").hidden=false;$("apply-message").textContent=t("Settings saved. Join the private network if necessary, then open after a few seconds:");$("apply-url").textContent=result.url;$("apply-url").href=result.url;}
-  if(changedName){relocated=true;showLogin();$("login").hidden=true;return;}
+  if(changedName){relocated=true;showLogin();loginVisible(false);return;}
   if(result.sessions_invalidated){showLogin();error(t("Settings saved. Sign in with your new administrator password."));}
   else{error();await refresh();}
 }
@@ -932,7 +909,7 @@ function openEditor(profile=null,home=false){
   $("profile-advanced").open=false;$("physical-advanced").open=false;$("scan").hidden=false;$("factory-password-help").hidden=true;
   $("profile-replaceable-row").hidden=home;$("profile-auto-row").hidden=home;$("profile-client-row").hidden=home;$("physical-advanced").hidden=home;
   $("network-save").dataset.i18n=!profile&&!home?"Add instrument":"Save";$("network-save").textContent=t($("network-save").dataset.i18n);
-  const p=home?state.config.home:profile||{};$("editor-title").textContent=home?t("Private network"):profile?t("Edit instrument"):t("Add instrument");$("scope-fields").hidden=home;$("scope-ip").hidden=home;$("first-admin").hidden=state.config.admin_configured;$("initial-admin").required=false;$("initial-admin").value="";
+  const p=home?state.config.home:profile||{};$("editor-title").textContent=home?t("Private network"):profile?t("Edit instrument"):t("Add instrument");$("scope-fields").hidden=home;$("scope-ip").hidden=home;
   $("profile-name").value=p.name||"";$("profile-name").required=!home;$("profile-kind").value=p.kind||"generic";$("profile-client-connect").checked=p.client_connect!==false;$("profile-auto-eligible").checked=!!p.auto_eligible;$("profile-replaceable").checked=!!p.auto_replaceable;
   const select=$("network-interface");select.replaceChildren();
   for(const d of state.devices){if(!radioAllows(state,d.mac,home?"home":"telescope")||!home&&d.mac===state.config.home.mac)continue;const occupants=state.config.telescopes.filter(p=>p.enabled&&p.mac===d.mac);const option=node("option",adapterLabel(d)+(occupants.length?" · "+occupants.map(p=>p.name).join(", "):""));option.value=d.mac;select.append(option);}
@@ -963,7 +940,7 @@ $("add-scope").addEventListener("click",()=>openDiscovery());$("close-editor").a
 $("network-form").addEventListener("invalid",event=>{const details=event.target.closest("details");if(details)details.open=true;},true);
 $("network-form").addEventListener("submit",async event=>{
   event.preventDefault();const button=$("network-save");button.disabled=true;$("editor-error").hidden=true;let errorSnapshot=null;
-  try{const data=configPayload();data.admin_password=$("initial-admin").value;const network={mac:editing.home?$("network-interface").value:(state.config.telescopes.find(p=>p.id===editing.id)?.enabled?state.config.telescopes.find(p=>p.id===editing.id).mac:""),ssid:$("network-ssid").value,password:$("network-password").value,open:$("network-open").checked,hidden:$("network-hidden").checked,bssid:$("network-ssid").dataset.bssid||""};
+  try{const data=configPayload();const network={mac:editing.home?$("network-interface").value:(state.config.telescopes.find(p=>p.id===editing.id)?.enabled?state.config.telescopes.find(p=>p.id===editing.id).mac:""),ssid:$("network-ssid").value,password:$("network-password").value,open:$("network-open").checked,hidden:$("network-hidden").checked,bssid:$("network-ssid").dataset.bssid||""};
     if(editing.home)data.home=network;else{const p={...network,client_connect:$("profile-client-connect").checked,auto_eligible:$("profile-auto-eligible").checked,auto_replaceable:$("profile-replaceable").checked,id:editing.id,name:$("profile-name").value,kind:$("profile-kind").value,target_ip:$("target-ip").value,enabled:!!state.config.telescopes.find(p=>p.id===editing.id)?.enabled};const index=data.telescopes.findIndex(p=>p.id===editing.id);if(p.enabled)for(const other of data.telescopes)if(other.mac===p.mac)other.enabled=false;if(index<0)data.telescopes.push(p);else data.telescopes[index]=p;}
     const bindAfter=!editing.home&&$("bind-after-save").checked, savedId=editing.id;
     const bindingSnapshot=bindAfter?captureBinding():null;errorSnapshot=bindingSnapshot;
@@ -973,7 +950,6 @@ $("network-form").addEventListener("submit",async event=>{
     $("network-password").value="";
     if(bindAfter){try{await bindIdentity(bindingSnapshot);}catch(failure){await refresh();if(bindingCurrent(bindingSnapshot)){openEditor(state.config.telescopes.find(p=>p.id===savedId));errorSnapshot={editor:editing,generation:discoveryEpoch};throw new Error(t("Profile saved, but physical binding failed. Edit this existing profile to retry; do not add it again.")+" "+t(failure.message));}}
       if(!bindingCurrent(bindingSnapshot))return;$("editor").close();}
-    $("initial-admin").value="";
   }catch(e){if(errorSnapshot&&!bindingCurrent(errorSnapshot))return;localMessage("editor-error",e.message);$("editor-error").hidden=false;$("editor-error").scrollIntoView({block:"nearest"});}finally{button.disabled=false;}
 });
 function protectionError(code){
@@ -1090,7 +1066,7 @@ $("synscan-stop-on-silence").addEventListener("change",async event=>{
   finally{synscanGuardPending=false;event.target.disabled=false;if(epoch===statusEpoch&&state)renderAutomation(state);}
 });
 $("auto-settings-open").addEventListener("click",()=>{
-  navigate("configuration","general");applyNavigation();$("auto-advanced").open=true;
+  navigate("bridge/advanced/switching");$("auto-advanced").open=true;
   requestAnimationFrame(()=>{$("auto-advanced").scrollIntoView({block:"start"});$("auto-advanced").querySelector("summary").focus({preventScroll:true});});
 });
 $("auto-connect").addEventListener("change",async()=>{autoPreferencePending=true;$("auto-connect").disabled=true;const enabled=$("auto-connect").checked;try{const data=configPayload();data.auto_connect=enabled;await save(data);}catch(failure){error(failure.message);}finally{autoPreferencePending=false;if(state)render(state);}});
@@ -1239,7 +1215,7 @@ $("scan").addEventListener("click",async()=>{
   const generation=++discoveryEpoch;try{const name=state.devices.find(d=>d.mac===$("network-interface").value)?.name;if(!name)return;const result=await api("/api/scan?interface="+encodeURIComponent(name));if(generation!==discoveryEpoch||!editing?.home)return;const buttons=result.networks.map(n=>{const button=node("button",n.ssid+" · "+n.signal+" %");button.type="button";button.addEventListener("click",()=>{$("network-ssid").value=n.ssid;$("network-open").checked=!n.security||n.security==="--";});return button;});$("scan-results").replaceChildren(...buttons);}catch(error){localMessage("editor-error",error.message);$("editor-error").hidden=false;}
 });
 $("connection-mode").addEventListener("change",()=>{modeDirty=true;if(state)renderConnectionMode(state);});
-$("hotspot-private-lan").addEventListener("change",()=>{modeDirty=true;});
+$("hotspot-private-lan").addEventListener("change",()=>{if(modePending)return;modeDirty=true;$("connection-mode-form").requestSubmit();});
 $("connection-mode-form").addEventListener("submit",async event=>{
   event.preventDefault();const mode=$("connection-mode").value,lan=$("hotspot-private-lan").checked;
   modePending=true;if(state)renderConnectionMode(state);
@@ -1273,7 +1249,7 @@ $("login-form").addEventListener("submit",async event=>{
   }catch(e){error(e.message);}finally{authenticating=false;event.submitter.disabled=false;}
 });
 $("logout").addEventListener("click",async()=>{try{await api("/api/logout",{});showLogin(true);}catch(e){error(e.message);}});
-$("retry-button").addEventListener("click",async()=>{try{await api("/api/reboot",{});error(t("Restart requested. Sign in again in a few moments."));}catch(e){error(e.message);}});
+$("retry-button").addEventListener("click",async()=>{if(!confirm(t("Restart the bridge? Connected devices are disconnected until it starts again.")))return;try{await api("/api/reboot",{});error(t("Restart requested. This page comes back in a few moments."));}catch(e){error(e.message);}});
 async function loadPublicMode(){
   // Loopback addresses also serve real Linux VMs and native installations.
   // Keep demo credentials hidden unless this server explicitly confirms them.
@@ -1289,18 +1265,12 @@ for(const name of mainTabs) {
   $("nav-"+name).addEventListener("click",()=>navigate(name));
   $("nav-"+name).addEventListener("keydown",event=>tabKeyboard(event,mainTabs,name,navigate,"nav-"));
 }
-for(const name of configurationTabs) {
-  $("tab-"+name).addEventListener("click",()=>selectConfiguration(name));
-  $("tab-"+name).addEventListener("keydown",event=>tabKeyboard(event,configurationTabs,name,selectConfiguration,"tab-"));
-}
-$("simple-configure").addEventListener("click",()=>{navigate("configuration","telescopes");openDiscovery();});
 $("simple-home-settings").addEventListener("click",()=>openEditor(null,true));
 setInterval(refresh,5000);refresh();
 
 // One bridge password: web interface, hotspot and Linux account (the SSH line comes from the bridge).
 function renderPassword(s){
   const personal=!(s.default_credentials||{}).password;
-  $("default-warning").hidden=personal;$("default-warning").textContent=t("The default password 12345678 is still in use. Choose your own below.");
   const ssh=s.ssh||{},line=$("ssh-state");line.hidden=typeof ssh.password_login!=="boolean"||!ssh.account;
   line.textContent=line.hidden?"":ssh.password_login?t("SSH: open, account {account}, with this password.",{account:ssh.account}):t("SSH: closed while the default password is in use.");
   $("hotspot-name-password-field").hidden=!personal;$("hotspot-name-password").required=false;
@@ -1310,7 +1280,7 @@ $("credentials-form").addEventListener("submit",async event=>{
   try{if($("new-password").value!==$("confirm-password").value)throw new Error(t("The new passwords do not match."));
     const result=await api("/api/credentials",{current_password:$("current-password").value,password:$("new-password").value});
     for(const id of ["current-password","new-password","confirm-password"])$(id).value="";
-    if(result.sessions_invalidated){showLogin();error(t("Password changed. Join the hotspot again with the new password, then sign in."));}
+    if(result.sessions_invalidated){$("password-dialog").close();showLogin();error(t("Password changed. Join the hotspot again with the new password, then sign in."));}
     else{localMessage("credentials-message","Password changed.");await refresh();}
   }catch(e){localMessage("credentials-message",e.message);}finally{button.disabled=false;}
 });
